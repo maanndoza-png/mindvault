@@ -100,13 +100,13 @@
 
   <!-- Sticky header -->
   <header id="header" class="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200 pt-safe">
-    <div class="flex items-center gap-3 px-4 h-14">
-      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-sm shadow-indigo-300">
+    <div class="flex items-center gap-3 px-4 h-16">
+      <button id="headAvatar" data-act="editProfile" class="tap !min-w-0 !min-h-0 w-11 h-11 rounded-full overflow-hidden bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-sm shadow-indigo-300 ring-2 ring-white shrink-0" aria-label="Your profile">
         <i data-lucide="brain" class="w-5 h-5 text-white"></i>
-      </div>
+      </button>
       <div class="flex-1 min-w-0">
-        <div class="text-[11px] font-semibold tracking-wide text-indigo-600 uppercase leading-none">MindVault</div>
-        <h1 id="tabTitle" class="text-lg font-bold leading-tight truncate">Brain Dump</h1>
+        <div id="greetLine" class="text-[13px] font-bold leading-tight truncate text-slate-900">Hi there! 👋</div>
+        <h1 id="tabTitle" class="text-[13px] font-medium leading-tight truncate text-slate-500">How are you today?</h1>
       </div>
       <div class="text-right">
         <div class="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1 text-xs font-bold">
@@ -189,7 +189,7 @@
     <div class="min-h-full flex flex-col justify-center px-6 py-10 max-w-sm mx-auto">
       <div class="w-16 h-16 rounded-3xl bg-white/15 flex items-center justify-center mb-4"><i data-lucide="brain" class="w-9 h-9"></i></div>
       <h2 class="text-3xl font-extrabold">MindVault</h2>
-      <p class="text-indigo-100 mt-1 mb-6">Sign in so your notes, To-Dos and photos are backed up and synced on all your devices.</p>
+      <p class="text-indigo-100 mt-1 mb-6">Register once with your email. After that MindVault opens straight to your notes, synced on all your devices.</p>
       <div id="authBody"></div>
     </div>
   </div>
@@ -262,6 +262,7 @@
       xp: 0, streak: 0, lastActiveDay: null,
       stats: { dumps: 0, done: 0 },
       badges: [],
+      profile: { name: '', avatar: '', updatedAt: 0 },
       settings: { removeAds: false, sound: true, iabDismissed: false, installDismissed: false, pinHash: null },
       tab: 'dump'
     };
@@ -279,6 +280,7 @@
   function migrate(s) {
     (s.items || []).forEach(i => { if (i.cat === 'personal' || i.cat === 'notes') i.cat = 'say'; i.photos = i.photos || []; });
     if (!TAB_TITLES[s.tab]) s.tab = 'dump';
+    s.profile = s.profile || { name: '', avatar: '', updatedAt: 0 };
     return s;
   }
   function saveLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — could not save.', 'warn'); } }
@@ -841,6 +843,11 @@
     const v = $('view-settings'); const lv = level(), pct = S.xp % 100;
     const ios = isIOS(), standalone = isStandalone();
     v.innerHTML = `<div class="p-4 space-y-4">
+      <button data-act="editProfile" class="tap w-full rounded-3xl bg-white ring-1 ring-slate-200 p-4 flex items-center gap-3 text-left">
+        <span class="w-14 h-14 rounded-full overflow-hidden bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shrink-0">${avatarHtml('w-full h-full', 'text-xl')}</span>
+        <span class="flex-1 min-w-0"><span class="block font-bold text-lg truncate">${esc((S.profile || {}).name || 'Add your name')}</span><span class="block text-xs text-slate-500 truncate">${user ? esc(user.email) : 'Not signed in'}</span></span>
+        <span class="text-xs font-semibold text-indigo-600 flex items-center gap-1"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</span>
+      </button>
       <div class="rounded-3xl bg-white ring-1 ring-slate-200 p-4">
         <div class="flex items-center gap-3">
           <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex flex-col items-center justify-center shadow-md shadow-indigo-200">
@@ -903,13 +910,80 @@
     </div>`;
   }
 
+
+  // ---------- Greeting header ----------
+  function greeting() {
+    const h = new Date().getHours();
+    return h < 5 ? 'Hello' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  }
+  const firstName = () => ((S.profile && S.profile.name) || '').trim().split(/\s+/)[0];
+  function avatarHtml(size = 'w-full h-full', text = 'text-base') {
+    const p = S.profile || {};
+    if (p.avatar) return `<img src="${p.avatar}" alt="${esc(p.name || 'You')}" class="${size} object-cover">`;
+    const init = (p.name || '').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+    return init ? `<span class="${text} font-extrabold text-white">${esc(init)}</span>` : `<i data-lucide="brain" class="w-5 h-5 text-white"></i>`;
+  }
+  function renderHeader() {
+    const n = firstName();
+    $('greetLine').textContent = `${greeting()}${n ? ', ' + n : ''}! 👋`;
+    $('tabTitle').textContent = S.tab === 'dump' ? 'How are you today?' : TAB_TITLES[S.tab];
+    $('headAvatar').innerHTML = avatarHtml();
+    icons();
+  }
+  function cropAvatar(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const side = Math.min(img.naturalWidth, img.naturalHeight), out = 192;
+        const cv = document.createElement('canvas'); cv.width = cv.height = out;
+        cv.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+        URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('decode')); };
+      img.src = url;
+    });
+  }
+  let draftAvatar = null;
+  const avatarInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', className: 'hidden' });
+  document.body.appendChild(avatarInput);
+  avatarInput.addEventListener('change', async () => {
+    const f = avatarInput.files[0]; avatarInput.value = ''; if (!f) return;
+    try { draftAvatar = await cropAvatar(f); const el = $('profAvatar'); if (el) el.innerHTML = `<img src="${draftAvatar}" alt="" class="w-full h-full object-cover">`; }
+    catch (e) { toast('Could not use that photo.', 'warn'); }
+  });
+  function openProfile(welcome = false) {
+    draftAvatar = null;
+    const p = S.profile || {};
+    openModal(`${modalHead(welcome ? 'Welcome to MindVault! 🎉' : 'Your profile', welcome ? '' : 'user-round')}
+      <div class="px-5 pb-6 space-y-4 text-center">
+        ${welcome ? '<p class="text-sm text-slate-600">Add your photo so MindVault feels like yours. You can change it anytime in Settings.</p>' : ''}
+        <button data-act="pickAvatar" class="tap relative mx-auto w-28 h-28 rounded-full overflow-hidden bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center ring-4 ring-indigo-100">
+          <span id="profAvatar" class="w-full h-full flex items-center justify-center">${avatarHtml('w-full h-full', 'text-3xl')}</span>
+          <span class="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-white text-indigo-600 shadow flex items-center justify-center"><i data-lucide="camera" class="w-4 h-4"></i></span>
+        </button>
+        <input id="profName" value="${esc(p.name || '')}" placeholder="Your name" autocomplete="name" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 text-center text-[16px] font-semibold outline-none focus:border-indigo-400" />
+        ${user ? `<p class="text-xs text-slate-500">${esc(user.email)}</p>` : ''}
+        <button data-act="saveProfile" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold">${welcome ? 'Let’s go' : 'Save'}</button>
+        ${welcome ? '<button data-act="closeModal" class="tap w-full text-sm font-semibold text-slate-500">Skip for now</button>' : ''}
+      </div>`);
+  }
+  function saveProfile() {
+    const name = $('profName').value.trim();
+    if (!name) { toast('Please enter your name.', 'warn'); return; }
+    S.profile = { name, avatar: draftAvatar || (S.profile || {}).avatar || '', updatedAt: Date.now() };
+    save(); renderHeader(); closeModal();
+    if (user && sb) sb.auth.updateUser({ data: { full_name: name } }).catch(() => {});
+    if (S.tab === 'settings') renderSettings();
+    toast(`Looking good, ${firstName()}! ✨`, 'ok');
+  }
+
   // ---------- Tabs ----------
   function setTab(tab) {
     S.tab = tab; save();
     stopDictation();
     document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
     $('view-' + tab).classList.remove('hidden');
-    $('tabTitle').textContent = TAB_TITLES[tab];
+    renderHeader();
     document.querySelectorAll('.nav-btn').forEach(b => {
       const on = b.dataset.tab === tab;
       b.classList.toggle('text-indigo-600', on); b.classList.toggle('text-slate-400', !on);
@@ -921,7 +995,7 @@
   }
   // Re-render time-sensitive parts without touching inputs
   function refreshLive() {
-    updateCounters();
+    updateCounters(); renderHeader();
     if (S.tab === 'dump') renderDumpList();
     else if (S.tab === 'reminders') renderReminders();
     else if (S.tab === 'search') renderSearchResults();
@@ -1333,6 +1407,7 @@
       S.xp = Math.max(S.xp || 0, r.xp || 0);
       S.stats = { dumps: Math.max(S.stats.dumps || 0, (r.stats || {}).dumps || 0), done: Math.max(S.stats.done || 0, (r.stats || {}).done || 0) };
       S.badges = [...new Set([...(S.badges || []), ...(r.badges || [])])];
+      if (r.profile && (r.profile.updatedAt || 0) > ((S.profile || {}).updatedAt || 0)) { S.profile = r.profile; changed = true; setTimeout(renderHeader, 0); }
       const day = k => k ? new Date(...k.split('-').map((n, i) => i === 1 ? n - 1 : +n)).getTime() : 0;
       if (day(r.lastActiveDay) > day(S.lastActiveDay) || (r.lastActiveDay === S.lastActiveDay && (r.streak || 0) > (S.streak || 0))) { S.streak = r.streak; S.lastActiveDay = r.lastActiveDay; }
       if (JSON.stringify([S.xp, S.stats, S.badges, S.streak]) !== before) changed = true;
@@ -1359,7 +1434,7 @@
       rows.forEach(r => sync.hashes[r.id] = itemHash(r.data));
       dels.forEach(d => { sync.hashes[d.id] = '__deleted'; delete sync.deleted[d.id]; });
     }
-    const pdata = { xp: S.xp, streak: S.streak, lastActiveDay: S.lastActiveDay, stats: S.stats, badges: S.badges };
+    const pdata = { xp: S.xp, streak: S.streak, lastActiveDay: S.lastActiveDay, stats: S.stats, badges: S.badges, profile: S.profile, email: user.email, lastSeen: dayKey(Date.now()) };
     const ph = JSON.stringify(pdata);
     if (ph !== sync.profileHash) {
       const { error } = await sb.from('profiles').upsert({ user_id: user.id, data: pdata, updated_at: Date.now() }, { onConflict: 'user_id' });
@@ -1408,6 +1483,7 @@
       </div>
       ${reset ? '<p class="text-sm text-indigo-100 mb-3">Enter your email and we\'ll send you a link to set a new password.</p>' : ''}
       <form id="authForm" class="space-y-3" novalidate>
+        ${signup ? '<input id="authName" type="text" autocomplete="name" placeholder="Your name" class="w-full min-h-[50px] rounded-2xl px-4 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />' : ''}
         <input id="authEmail" type="email" autocomplete="email" inputmode="email" placeholder="Email" class="w-full min-h-[50px] rounded-2xl px-4 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />
         ${reset ? '' : `<div class="relative"><input id="authPass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="Password${signup ? ' (at least 6 characters)' : ''}" class="w-full min-h-[50px] rounded-2xl pl-4 pr-14 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />
           <button type="button" data-act="togglePass" data-target="authPass" class="tap absolute right-1 top-1/2 -translate-y-1/2 flex items-center justify-center rounded-xl text-slate-500" aria-label="Show password"><i data-lucide="eye" class="w-5 h-5"></i></button></div>`}
@@ -1416,7 +1492,7 @@
       </form>
       <div class="flex justify-between mt-4 text-sm">
         ${reset ? '<button data-act="authMode" data-mode="signin" class="tap text-indigo-100 underline underline-offset-2">Back to sign in</button>' : '<button data-act="authMode" data-mode="reset" class="tap text-indigo-100 underline underline-offset-2">Forgot password?</button>'}
-        <button data-act="authSkip" class="tap text-indigo-100 underline underline-offset-2">Use without account</button>
+
       </div>`;
     $('authForm').addEventListener('submit', e => { e.preventDefault(); submitAuth(); });
     icons();
@@ -1434,9 +1510,12 @@
       }
       if (pass.length < 6) { authMsg('Password needs at least 6 characters.'); return; }
       if (authMode === 'signup') {
-        const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: appUrl() } });
+        const name = ($('authName').value || '').trim();
+        if (!name) { authMsg('Please enter your name.'); return; }
+        S.profile = Object.assign({}, S.profile, { name, updatedAt: Date.now() }); saveLocal();
+        const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: appUrl(), data: { full_name: name } } });
         if (error) throw error;
-        if (!data.session) authMsg('Almost done! Open the confirmation email we sent, then come back and sign in.');
+        if (!data.session) authMsg('Almost done! Open the confirmation email we sent — it brings you straight into MindVault. You only do this once.');
       } else {
         const { error } = await sb.auth.signInWithPassword({ email, password: pass });
         if (error) throw error;
@@ -1462,7 +1541,11 @@
     S.items.forEach(it => seen[it.id] = itemHash(it));
     await fullSync();
     setTab(S.tab);
-    if (announce) toast(`Signed in as ${u.email} · synced ☁️`, 'ok');
+    const metaName = (u.user_metadata || {}).full_name;
+    if (metaName && !(S.profile || {}).name) { S.profile = Object.assign({}, S.profile, { name: metaName, updatedAt: Date.now() }); save(); }
+    renderHeader();
+    if (!(S.profile || {}).avatar && !S.settings.welcomed) { S.settings.welcomed = true; saveLocal(); setTimeout(() => openProfile(true), 400); }
+    else if (announce) toast(`${greeting()}, ${firstName() || 'friend'}! Synced ☁️`, 'ok');
     refreshPushState();
   }
   async function signOut() {
@@ -1485,7 +1568,7 @@
       if (event === 'SIGNED_OUT') { user = null; updateSyncBadge(); }
     });
     const { data } = await sb.auth.getSession();
-    if (!data.session && !S.settings.skipAuth) showAuth('signin');
+    if (!data.session) showAuth(S.profile && S.profile.name ? 'signin' : 'signup');
     updateSyncBadge();
   }
   function askNewPassword() {
@@ -1614,6 +1697,9 @@
       case 'showAuth': showAuth('signin'); break;
       case 'signOut': signOut(); break;
       case 'pushOn': enablePush(); break;
+      case 'editProfile': openProfile(false); break;
+      case 'pickAvatar': avatarInput.click(); break;
+      case 'saveProfile': saveProfile(); break;
       case 'togglePass': {
         const inp = $(b.dataset.target), show = inp.type === 'password';
         inp.type = show ? 'text' : 'password';
