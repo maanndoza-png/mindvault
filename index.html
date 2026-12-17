@@ -1409,7 +1409,8 @@
       ${reset ? '<p class="text-sm text-indigo-100 mb-3">Enter your email and we\'ll send you a link to set a new password.</p>' : ''}
       <form id="authForm" class="space-y-3" novalidate>
         <input id="authEmail" type="email" autocomplete="email" inputmode="email" placeholder="Email" class="w-full min-h-[50px] rounded-2xl px-4 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />
-        ${reset ? '' : `<input id="authPass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="Password${signup ? ' (at least 6 characters)' : ''}" class="w-full min-h-[50px] rounded-2xl px-4 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />`}
+        ${reset ? '' : `<div class="relative"><input id="authPass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="Password${signup ? ' (at least 6 characters)' : ''}" class="w-full min-h-[50px] rounded-2xl pl-4 pr-14 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />
+          <button type="button" data-act="togglePass" data-target="authPass" class="tap absolute right-1 top-1/2 -translate-y-1/2 flex items-center justify-center rounded-xl text-slate-500" aria-label="Show password"><i data-lucide="eye" class="w-5 h-5"></i></button></div>`}
         <div id="authMsg" class="text-sm min-h-[20px] ${msg ? '' : 'hidden'} rounded-xl bg-white/15 px-3 py-2">${esc(msg)}</div>
         <button id="authSubmit" type="submit" class="tap w-full min-h-[52px] rounded-2xl bg-white text-indigo-700 font-extrabold">${reset ? 'Send reset link' : signup ? 'Create account' : 'Sign in'}</button>
       </form>
@@ -1490,7 +1491,8 @@
   function askNewPassword() {
     openModal(`${modalHead('Set a new password', 'key-round')}
       <div class="px-5 pb-5 space-y-3">
-        <input id="newPass" type="password" autocomplete="new-password" placeholder="New password (6+ characters)" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 outline-none focus:border-indigo-400" />
+        <div class="relative"><input id="newPass" type="password" autocomplete="new-password" placeholder="New password (6+ characters)" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 pl-3 pr-14 outline-none focus:border-indigo-400" />
+          <button type="button" data-act="togglePass" data-target="newPass" class="tap absolute right-1 top-1/2 -translate-y-1/2 flex items-center justify-center rounded-xl text-slate-500" aria-label="Show password"><i data-lucide="eye" class="w-5 h-5"></i></button></div>
         <button data-act="saveNewPass" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold">Save password</button>
       </div>`);
   }
@@ -1612,6 +1614,13 @@
       case 'showAuth': showAuth('signin'); break;
       case 'signOut': signOut(); break;
       case 'pushOn': enablePush(); break;
+      case 'togglePass': {
+        const inp = $(b.dataset.target), show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        b.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" class="w-5 h-5"></i>`; icons();
+        break;
+      }
       case 'pushOff': disablePush(); break;
       case 'syncNow': fullSync().then(() => toast(syncError ? 'Sync failed: ' + syncError : 'Synced ☁️', syncError ? 'warn' : 'ok')); break;
       case 'saveNewPass': { const pw = $('newPass').value; if (pw.length < 6) { toast('At least 6 characters.', 'warn'); break; } sb.auth.updateUser({ password: pw }).then(({ error }) => { toast(error ? error.message : 'Password updated ✓', error ? 'warn' : 'ok'); if (!error) closeModal(); }); break; }
