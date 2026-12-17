@@ -1,0 +1,17 @@
+{
+  "name": "MindVault",
+  "short_name": "MindVault",
+  "description": "Brain Dump & Smart Reminder app — capture thoughts, remember where you left things, and get 5 smart reminders before every due date.",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#4F46E5",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

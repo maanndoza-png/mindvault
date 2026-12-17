@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>MindVault — Brain Dump & Smart Reminders</title>
+  <meta name="description" content="MindVault: dump your thoughts, remember where you left things, and never miss a task with 5 smart pre-due reminders." />
+  <meta name="theme-color" content="#4F46E5" />
+
+  <!-- PWA + iOS Home Screen -->
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="icon" type="image/png" href="icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="MindVault" />
+
+  <!-- Tailwind CSS, Lucide icons, canvas-confetti (all via CDN, no build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { personal: '#0D9488', notes: '#D97706', todo: '#4F46E5' },
+          fontFamily: { sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', 'Inter', 'Segoe UI', 'Roboto', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --nav-h: 64px;
+      --ad-h: 50px;
+    }
+    html, body { height: 100%; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+    body { background: #e2e8f0; }
+    .app-shell { height: 100dvh; }
+    .pt-safe { padding-top: var(--safe-top); }
+    .pb-safe { padding-bottom: var(--safe-bottom); }
+    /* Scroll area padding: keeps content clear of the 50px ad slot + bottom nav */
+    #main {
+      padding-bottom: calc(var(--nav-h) + var(--ad-h) + 24px + var(--safe-bottom));
+      transition: padding-bottom .35s ease;
+      -webkit-overflow-scrolling: touch;
+    }
+    body.no-ads #main { padding-bottom: calc(var(--nav-h) + 24px + var(--safe-bottom)); }
+    #adSlot { height: var(--ad-h); max-height: var(--ad-h); transition: max-height .35s ease, opacity .3s ease; }
+    body.no-ads #adSlot { max-height: 0; opacity: 0; pointer-events: none; }
+    #fab { bottom: calc(var(--nav-h) + var(--ad-h) + 16px + var(--safe-bottom)); transition: bottom .35s ease; }
+    body.no-ads #fab { bottom: calc(var(--nav-h) + 16px + var(--safe-bottom)); }
+    .tap { min-width: 44px; min-height: 44px; user-select: none; -webkit-user-select: none; transition: transform .12s ease; }
+    .tap:active { transform: scale(.95); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { scrollbar-width: none; }
+    @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); } 100% { box-shadow: 0 0 0 12px rgba(239,68,68,0); } }
+    .mic-live { background: #ef4444 !important; color: #fff !important; animation: pulse-ring 1.2s infinite; }
+    @keyframes slide-down { from { transform: translateY(-16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .toast-in { animation: slide-down .25s ease-out; }
+    @keyframes sheet-up { from { transform: translateY(40px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
+    .sheet { animation: sheet-up .25s ease-out; }
+    .dot-done { background: #4F46E5; }
+    .dot-todo { background: #e0e7ff; }
+    .dot-next { background: #a5b4fc; box-shadow: 0 0 0 3px rgba(79,70,229,.18); }
+    textarea { resize: none; }
+    mark { background: #fef08a; padding: 0 2px; border-radius: 3px; }
+    .switch { width: 44px; height: 26px; border-radius: 999px; background: #cbd5e1; position: relative; transition: background .2s; flex-shrink: 0; }
+    .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+    .switch.on { background: #4F46E5; }
+    .switch.on::after { transform: translateX(18px); }
+    .switch.sm { width: 36px; height: 22px; }
+    .switch.sm::after { width: 16px; height: 16px; }
+    .switch.sm.on::after { transform: translateX(14px); }
+    .line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    @media (min-width: 480px) {
+      body { background: radial-gradient(circle at 20% 10%, #c7d2fe 0, transparent 40%), radial-gradient(circle at 80% 90%, #99f6e4 0, transparent 35%), #e2e8f0; }
+      .app-shell { height: calc(100dvh - 32px); margin-top: 16px; border-radius: 28px; overflow: hidden; }
+    }
+  </style>
+</head>
+<body class="font-sans text-slate-800 antialiased">
+
+<div id="app" class="app-shell max-w-md mx-auto relative flex flex-col bg-slate-50 shadow-2xl ring-1 ring-slate-900/5 overflow-hidden">
+
+  <!-- In-app browser (Messenger / Facebook / Instagram) banner -->
+  <div id="iabBanner" class="hidden bg-amber-500 text-white pt-safe">
+    <div class="flex items-center gap-2 px-3 py-2">
+      <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i>
+      <p class="text-[13px] leading-tight flex-1">You're in an in-app browser. Open in Safari to install MindVault &amp; keep your data safe.</p>
+      <button data-act="openIabModal" class="tap px-3 rounded-full bg-white text-amber-700 text-xs font-semibold">How?</button>
+      <button data-act="dismissIab" class="tap flex items-center justify-center rounded-full" aria-label="Dismiss"><i data-lucide="x" class="w-5 h-5"></i></button>
+    </div>
+  </div>
+
+  <!-- Sticky header -->
+  <header id="header" class="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200 pt-safe">
+    <div class="flex items-center gap-3 px-4 h-14">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-sm shadow-indigo-300">
+        <i data-lucide="brain" class="w-5 h-5 text-white"></i>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-[11px] font-semibold tracking-wide text-indigo-600 uppercase leading-none">MindVault</div>
+        <h1 id="tabTitle" class="text-lg font-bold leading-tight truncate">Brain Dump</h1>
+      </div>
+      <div class="text-right">
+        <div class="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1 text-xs font-bold">
+          <i data-lucide="layers" class="w-3.5 h-3.5"></i><span id="countTotal">0</span> items
+        </div>
+        <div class="flex justify-end gap-1.5 mt-1 text-[10px] font-semibold">
+          <span class="flex items-center gap-0.5" style="color:#0D9488"><span class="w-1.5 h-1.5 rounded-full" style="background:#0D9488"></span><span id="countPersonal">0</span></span>
+          <span class="flex items-center gap-0.5" style="color:#D97706"><span class="w-1.5 h-1.5 rounded-full" style="background:#D97706"></span><span id="countNotes">0</span></span>
+          <span class="flex items-center gap-0.5" style="color:#4F46E5"><span class="w-1.5 h-1.5 rounded-full" style="background:#4F46E5"></span><span id="countTodo">0</span></span>
+        </div>
+      </div>
+    </div>
+    <!-- Install App banner -->
+    <div id="installBanner" class="hidden px-3 pb-2">
+      <div class="flex items-center gap-2 rounded-2xl bg-indigo-600 text-white px-3 py-2 shadow">
+        <i data-lucide="download" class="w-5 h-5 shrink-0"></i>
+        <p class="text-[13px] leading-tight flex-1"><b>Install MindVault</b><br><span class="opacity-80">Get alarms &amp; one-tap access from your Home Screen.</span></p>
+        <button data-act="install" class="tap px-3 rounded-full bg-white text-indigo-700 text-xs font-bold">Install</button>
+        <button data-act="dismissInstall" class="tap flex items-center justify-center" aria-label="Dismiss install banner"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Scrollable main content -->
+  <main id="main" class="flex-1 overflow-y-auto no-scrollbar">
+    <section id="view-dump" class="view"></section>
+    <section id="view-reminders" class="view hidden"></section>
+    <section id="view-search" class="view hidden"></section>
+    <section id="view-settings" class="view hidden"></section>
+  </main>
+
+  <!-- Floating add button -->
+  <button id="fab" data-act="openAdd" class="tap absolute right-4 z-20 w-14 h-14 rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-300 flex items-center justify-center" aria-label="Add item">
+    <i data-lucide="plus" class="w-7 h-7"></i>
+  </button>
+
+  <!-- Bottom stack: Ad slot (50px) + navigation -->
+  <div class="absolute bottom-0 inset-x-0 z-30">
+    <div id="adSlot" class="relative overflow-hidden bg-slate-100 border-t border-slate-200 flex items-center justify-center">
+      <span class="absolute top-1 left-1.5 text-[9px] font-bold uppercase tracking-wider text-slate-400 bg-white/80 border border-slate-200 rounded px-1">Ad</span>
+      <!--
+        ===== AD BANNER SLOT (50px high) =====
+        Paste your Google AdSense / affiliate code here, e.g.:
+        <ins class="adsbygoogle" style="display:inline-block;width:320px;height:50px"
+             data-ad-client="ca-pub-XXXXXXXXXXXXXXXX" data-ad-slot="XXXXXXXXXX"></ins>
+        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+      -->
+      <div id="adPlaceholder" class="text-[12px] text-slate-500 flex items-center gap-2">
+        <i data-lucide="megaphone" class="w-4 h-4"></i> Your ad here · <button data-act="goPro" class="text-indigo-600 font-semibold underline underline-offset-2">Remove ads</button>
+      </div>
+    </div>
+    <nav class="bg-white border-t border-slate-200 pb-safe" aria-label="Main navigation">
+      <div class="grid grid-cols-4 h-16">
+        <button data-tab="dump" class="nav-btn tap flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
+          <i data-lucide="brain" class="w-6 h-6"></i>Dump
+        </button>
+        <button data-tab="reminders" class="nav-btn tap relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
+          <span class="relative"><i data-lucide="bell-ring" class="w-6 h-6"></i><span id="remBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] leading-[18px] text-center"></span></span>Reminders
+        </button>
+        <button data-tab="search" class="nav-btn tap flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
+          <i data-lucide="search" class="w-6 h-6"></i>Search
+        </button>
+        <button data-tab="settings" class="nav-btn tap flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
+          <i data-lucide="settings" class="w-6 h-6"></i>Settings
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Modal host -->
+  <div id="modalHost" class="hidden absolute inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px]">
+    <div id="modalCard" class="sheet w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl max-h-[92%] overflow-y-auto no-scrollbar pb-safe"></div>
+  </div>
+
+  <!-- Toasts -->
+  <div id="toastHost" class="absolute left-0 right-0 z-[60] pointer-events-none" style="top: calc(var(--safe-top) + 12px)"></div>
+</div>
+
+<script>
+/* =========================================================
+   MindVault — Brain Dump & Smart Reminder PWA
+   Everything persists in localStorage. No build step.
+   ========================================================= */
+(() => {
+  'use strict';
+
+  // ---------- Constants ----------
+  const LS_KEY = 'mindvault.v1';
+  const DAY = 864e5;
+  const CATS = {
+    personal: { label: 'Personal', color: '#0D9488', soft: '#CCFBF1', icon: 'key-round', hint: 'Where did I leave it? e.g. "Green wallet — front door cabinet"' },
+    notes:    { label: 'Notes',    color: '#D97706', soft: '#FEF3C7', icon: 'lightbulb', hint: 'Ideas, thoughts, brain dumps…' },
+    todo:     { label: 'To-Do',    color: '#4F46E5', soft: '#E0E7FF', icon: 'list-checks', hint: 'Something to do, with a due date & time' }
+  };
+  const TAB_TITLES = { dump: 'Brain Dump', reminders: 'Reminders', search: 'Search', settings: 'Settings' };
+  const BADGES = [
+    { id: 'first_dump', name: 'First Dump',    icon: 'sparkles',  test: s => s.stats.dumps >= 1,  desc: 'Save your first brain dump' },
+    { id: 'dump_10',    name: 'Brain Unloaded', icon: 'brain',    test: s => s.stats.dumps >= 10, desc: 'Save 10 brain dumps' },
+    { id: 'first_done', name: 'Task Slayer',   icon: 'sword',     test: s => s.stats.done >= 1,   desc: 'Complete your first To-Do' },
+    { id: 'done_10',    name: 'Get It Done',   icon: 'trophy',    test: s => s.stats.done >= 10,  desc: 'Complete 10 To-Dos' },
+    { id: 'streak_3',   name: 'On Fire',       icon: 'flame',     test: s => s.streak >= 3,       desc: '3-day streak' },
+    { id: 'streak_7',   name: 'Unstoppable',   icon: 'zap',       test: s => s.streak >= 7,       desc: '7-day streak' },
+    { id: 'xp_100',     name: 'Centurion',     icon: 'medal',     test: s => s.xp >= 100,         desc: 'Earn 100 XP' },
+    { id: 'xp_500',     name: 'Mind Master',   icon: 'crown',     test: s => s.xp >= 500,         desc: 'Earn 500 XP' }
+  ];
+
+  // ---------- Helpers ----------
+  const $ = id => document.getElementById(id);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+  const fmt = ts => new Date(ts).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const fmtShort = ts => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const toLocalInput = ts => { const d = new Date(ts); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const fromLocalInput = v => v ? new Date(v).getTime() : NaN;
+  function rel(ts) {
+    const diff = ts - Date.now(), a = Math.abs(diff);
+    const m = Math.floor(a / 6e4), h = Math.floor(a / 36e5), d = Math.floor(a / DAY);
+    let s;
+    if (m < 1) s = 'now';
+    else if (m < 60) s = `${m}m`;
+    else if (h < 24) s = `${h}h ${Math.floor((a % 36e5) / 6e4)}m`;
+    else s = `${d}d ${Math.floor((a % DAY) / 36e5)}h`;
+    if (s === 'now') return 'just now';
+    return diff > 0 ? `in ${s}` : `${s} ago`;
+  }
+  const icons = () => { try { window.lucide && lucide.createIcons(); } catch (e) {} };
+
+  // ---------- State ----------
+  let S = load();
+  function defaultState() {
+    const now = Date.now();
+    return {
+      version: 1,
+      items: [
+        { id: uid(), cat: 'personal', title: 'Green wallet', body: 'Left it in the front door cabinet.', createdAt: now - 3000, updatedAt: now - 3000 },
+        { id: uid(), cat: 'notes', title: 'Gift ideas for Mom', body: 'Ceramic mug, lavender candle, or scarf.', createdAt: now - 2000, updatedAt: now - 2000 },
+        { id: uid(), cat: 'todo', title: 'Pay electricity bill', body: 'Check the online banking app before the cut-off.', createdAt: now - 1000, updatedAt: now - 1000,
+          scheduleStart: now - 1000, dueAt: now + 5 * DAY, done: false, alarms: {}, fired: {} }
+      ],
+      xp: 0, streak: 0, lastActiveDay: null,
+      stats: { dumps: 0, done: 0 },
+      badges: [],
+      settings: { removeAds: false, sound: true, iabDismissed: false, installDismissed: false },
+      tab: 'dump'
+    };
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw) { const s = JSON.parse(raw); return Object.assign(defaultState(), s, { settings: Object.assign(defaultState().settings, s.settings || {}) }); }
+    } catch (e) { console.warn('Load failed', e); }
+    const s = defaultState();
+    try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch (e) {}
+    return s;
+  }
+  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — could not save.', 'warn'); } }
+
+  // ---------- Reminder engine ----------
+  // 5 checkpoints evenly spaced between creation (or re-schedule) time and the due time.
+  // The span is divided into 6 equal parts, so all 5 checkpoints land strictly BEFORE the due date.
+  function checkpoints(it) {
+    const start = it.scheduleStart || it.createdAt, diff = it.dueAt - start;
+    if (!(diff > 0)) return [];
+    return [1, 2, 3, 4, 5].map(i => ({ key: 'r' + i, label: `Reminder ${i} of 5`, at: Math.round(start + diff * i / 6), kind: 'pre' }));
+  }
+  const dueReminder = it => ({ key: 'due', label: 'Due now', at: it.dueAt, kind: 'due' });
+  const followups = it => [1, 2, 3].map(d => ({ key: 'f' + d, label: `Follow-up · Day +${d}`, at: it.dueAt + d * DAY, kind: 'follow' }));
+  const allReminders = it => [...checkpoints(it), dueReminder(it), ...followups(it)];
+  const alarmOn = (it, key) => !(it.alarms && it.alarms[key] === false);
+
+  function todoStatus(it) {
+    if (it.done) return 'done';
+    const now = Date.now();
+    if (now < it.dueAt) return 'upcoming';
+    if (now < it.dueAt + 4 * DAY) return 'followup'; // due day + Day+1..+3
+    return 'overdue';
+  }
+  function followupDay(it) { return Math.min(3, Math.floor((Date.now() - it.dueAt) / DAY)); }
+
+  // ---------- Audio (Web Audio API chime) ----------
+  let actx = null;
+  function audio() {
+    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+    if (actx && actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function chime(repeats = 2) {
+    const ctx = audio(); if (!ctx) { toast('Audio not supported on this device.', 'warn'); return; }
+    const notes = [659.25, 783.99, 1046.5, 1318.5]; // E5 G5 C6 E6
+    const t0 = ctx.currentTime + 0.03;
+    for (let r = 0; r < repeats; r++) {
+      notes.forEach((f, i) => {
+        const t = t0 + r * 0.9 + i * 0.14;
+        const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = f; o2.type = 'triangle'; o2.frequency.value = f * 2;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+        const g2 = ctx.createGain(); g2.gain.value = 0.15;
+        o.connect(g); o2.connect(g2); g2.connect(g); g.connect(ctx.destination);
+        o.start(t); o2.start(t); o.stop(t + 0.75); o2.stop(t + 0.75);
+      });
+    }
+    if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+  }
+  // Unlock audio on first interaction (iOS requirement)
+  ['touchstart', 'pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => audio(), { once: true, passive: true }));
+
+  // ---------- Notifications ----------
+  async function notify(title, body) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    try {
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg && reg.showNotification) reg.showNotification(title, { body, icon: 'icon.png', badge: 'icon.png', tag: 'mv-' + title });
+      else new Notification(title, { body, icon: 'icon.png' });
+    } catch (e) {}
+  }
+
+  // ---------- Alarm ticker ----------
+  function tick(initial = false) {
+    const now = Date.now(); let changed = false;
+    S.items.forEach(it => {
+      if (it.cat !== 'todo' || it.done || !it.dueAt) return;
+      it.fired = it.fired || {};
+      allReminders(it).forEach(r => {
+        if (it.fired[r.key] || r.at > now) return;
+        it.fired[r.key] = now; changed = true;
+        const fresh = now - r.at < 15 * 60e3; // only ring for recent ones; older ones are marked silently
+        if (fresh && alarmOn(it, r.key) && !initial) {
+          if (S.settings.sound) chime();
+          const msg = r.kind === 'due' ? 'is due now!' : r.kind === 'follow' ? `is overdue — ${r.label}` : `— ${r.label}, due ${rel(it.dueAt)}`;
+          toast(`⏰ "${it.title}" ${msg}`, r.kind === 'pre' ? 'info' : 'warn', 6000);
+          notify('MindVault reminder', `${it.title} ${msg}`);
+        }
+      });
+    });
+    if (changed) { save(); if (!initial) refreshLive(); }
+  }
+
+  // ---------- XP, streaks, badges ----------
+  function touchStreak() {
+    const today = dayKey(Date.now()), yest = dayKey(Date.now() - DAY);
+    if (S.lastActiveDay === today) return;
+    S.streak = S.lastActiveDay === yest ? (S.streak || 0) + 1 : 1;
+    S.lastActiveDay = today;
+  }
+  function addXP(n, why) {
+    S.xp += n; touchStreak();
+    toast(`+${n} XP · ${why}`, 'xp');
+    checkBadges();
+  }
+  function checkBadges() {
+    BADGES.forEach(b => {
+      if (!S.badges.includes(b.id) && b.test(S)) {
+        S.badges.push(b.id);
+        setTimeout(() => toast(`🏅 Badge unlocked: ${b.name}`, 'xp', 4000), 900);
+      }
+    });
+  }
+  const level = () => Math.floor(S.xp / 100) + 1;
+
+  // ---------- Toasts ----------
+  function toast(msg, type = 'info', ms = 2600) {
+    const host = $('toastHost');
+    const colors = { info: 'bg-slate-900 text-white', warn: 'bg-amber-500 text-white', xp: 'bg-indigo-600 text-white', ok: 'bg-emerald-600 text-white' };
+    const el = document.createElement('div');
+    el.className = `toast-in absolute inset-x-4 mx-auto max-w-sm rounded-2xl px-4 py-3 text-sm font-medium shadow-xl transition-[top] ${colors[type] || colors.info}`;
+    el.textContent = msg;
+    // stack
+    const existing = host.children.length;
+    el.style.top = (existing * 58) + 'px';
+    host.appendChild(el);
+    setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => { el.remove(); [...host.children].forEach((c, i) => c.style.top = (i * 58) + 'px'); }, 300); }, ms);
+  }
+
+  // ---------- Counters ----------
+  function updateCounters() {
+    const c = { personal: 0, notes: 0, todo: 0 };
+    S.items.forEach(i => c[i.cat]++);
+    $('countTotal').textContent = S.items.length;
+    $('countPersonal').textContent = c.personal;
+    $('countNotes').textContent = c.notes;
+    $('countTodo').textContent = c.todo;
+    const attn = S.items.filter(i => i.cat === 'todo' && !i.done && Date.now() >= i.dueAt).length;
+    const b = $('remBadge'); b.textContent = attn; b.classList.toggle('hidden', !attn);
+    return c;
+  }
+
+  // ---------- Item card ----------
+  function tracker(it) {
+    const cps = checkpoints(it), now = Date.now();
+    const nextIdx = cps.findIndex(c => c.at > now);
+    return `<div class="flex items-center gap-1.5" aria-label="Reminder progress">
+      ${cps.map((c, i) => `<span class="w-2.5 h-2.5 rounded-full ${c.at <= now ? 'dot-done' : i === nextIdx ? 'dot-next' : 'dot-todo'}" title="${esc(fmt(c.at))}"></span>`).join('')}
+      <span class="w-3 h-0.5 bg-indigo-100 rounded"></span>
+      <i data-lucide="flag" class="w-3.5 h-3.5 ${now >= it.dueAt ? 'text-red-500' : 'text-indigo-300'}"></i>
+    </div>`;
+  }
+
+  function card(it, opts = {}) {
+    const c = CATS[it.cat], hl = opts.highlight;
+    const mark = s => hl ? esc(s).replace(new RegExp('(' + hl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'), '<mark>$1</mark>') : esc(s);
+    let extra = '', statusChip = '';
+    if (it.cat === 'todo') {
+      const st = todoStatus(it);
+      if (st === 'done') {
+        statusChip = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">DONE</span>`;
+        extra = `<div class="flex items-center gap-2 mt-3">
+          <span class="text-xs text-slate-500 flex-1">Completed ${esc(fmtShort(it.doneAt))}</span>
+          <button data-act="share" data-id="${it.id}" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1"><i data-lucide="share-2" class="w-4 h-4"></i>Share</button>
+          <button data-act="reopen" data-id="${it.id}" class="tap px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">Reopen</button>
+        </div>`;
+      } else {
+        const overdue = st !== 'upcoming';
+        if (st === 'followup') {
+          const d = followupDay(it);
+          statusChip = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">${d === 0 ? 'DUE TODAY' : 'FOLLOW-UP DAY +' + d}</span>`;
+        } else if (st === 'overdue') statusChip = `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">OVERDUE</span>`;
+        extra = `<div class="mt-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 text-xs ${overdue ? 'text-red-600 font-semibold' : 'text-slate-500'}"><i data-lucide="calendar-clock" class="w-4 h-4"></i>${esc(fmtShort(it.dueAt))} · ${esc(rel(it.dueAt))}</div>
+            ${tracker(it)}
+          </div>
+          ${overdue ? `<div class="grid grid-cols-2 gap-2 mt-3">
+              <button data-act="done" data-id="${it.id}" class="tap rounded-xl bg-emerald-600 text-white text-sm font-bold flex items-center justify-center gap-1.5"><i data-lucide="check" class="w-4 h-4"></i>Done</button>
+              <button data-act="move" data-id="${it.id}" class="tap rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold flex items-center justify-center gap-1.5">📅 Move to Other Date</button>
+            </div>` : `<div class="flex gap-2 mt-3">
+              <button data-act="schedule" data-id="${it.id}" class="tap flex-1 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center justify-center gap-1"><i data-lucide="alarm-clock" class="w-4 h-4"></i>5 reminders</button>
+              <button data-act="done" data-id="${it.id}" class="tap flex-1 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-1"><i data-lucide="check" class="w-4 h-4"></i>Mark done</button>
+            </div>`}`;
+      }
+    }
+    const isDone = it.cat === 'todo' && it.done;
+    return `<article class="relative bg-white rounded-2xl shadow-sm ring-1 ${opts.alert ? 'ring-2 ring-amber-400' : 'ring-slate-200'} p-4 pl-5 overflow-hidden ${isDone ? 'opacity-75' : ''}">
+      <span class="absolute left-0 top-0 bottom-0 w-1.5" style="background:${c.color}"></span>
+      <div class="flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background:${c.soft};color:${c.color}"><i data-lucide="${c.icon}" class="w-5 h-5"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[10px] font-bold uppercase tracking-wide" style="color:${c.color}">${c.label}</span>${statusChip}
+          </div>
+          <h3 class="font-semibold leading-snug ${isDone ? 'line-through text-slate-500' : ''}">${mark(it.title)}</h3>
+          ${it.body ? `<p class="text-sm text-slate-600 mt-0.5 line-clamp-3 whitespace-pre-line">${mark(it.body)}</p>` : ''}
+          ${it.cat !== 'todo' ? `<p class="text-[11px] text-slate-400 mt-1.5">${esc(fmtShort(it.updatedAt || it.createdAt))}</p>` : ''}
+        </div>
+        <button data-act="menu" data-id="${it.id}" class="tap -mr-2 -mt-2 flex items-center justify-center rounded-xl text-slate-400" aria-label="More options"><i data-lucide="more-vertical" class="w-5 h-5"></i></button>
+      </div>
+      ${extra}
+    </article>`;
+  }
+
+  // ---------- Views ----------
+  let filter = 'all';
+  let qcat = 'personal';
+
+  function renderDump() {
+    const v = $('view-dump');
+    v.innerHTML = `
+      <div class="p-4 space-y-4">
+        <!-- Quick Capture -->
+        <div class="bg-white rounded-3xl shadow-sm ring-1 ring-slate-200 p-3">
+          <div class="flex gap-1.5 mb-2" id="qcatRow"></div>
+          <div class="relative">
+            <textarea id="qText" rows="2" class="w-full rounded-2xl bg-slate-50 border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none px-3 py-2.5 pr-12 text-[15px]" placeholder=""></textarea>
+            <button data-act="mic" data-target="qText" class="mic-btn tap absolute right-1 top-1 rounded-xl flex items-center justify-center text-slate-500 hover:text-indigo-600" aria-label="Voice dictation"><i data-lucide="mic" class="w-5 h-5"></i></button>
+          </div>
+          <div id="qText-listen" class="hidden mt-2 flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold">
+            <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Listening…
+            <button data-act="stopMic" class="tap ml-auto px-3 rounded-lg bg-red-600 text-white text-xs font-bold">Stop</button>
+          </div>
+          <div id="qDueRow" class="hidden mt-2 flex items-center gap-2">
+            <i data-lucide="calendar-clock" class="w-4 h-4 text-indigo-600"></i>
+            <input id="qDue" type="datetime-local" class="flex-1 min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 text-sm outline-none focus:border-indigo-400" />
+          </div>
+          <div class="flex items-center gap-2 mt-2">
+            <p class="text-[11px] text-slate-400 flex-1 leading-tight">Tip: use “—” to split title &amp; details.</p>
+            <button data-act="openAdd" class="tap px-3 rounded-xl text-slate-500 text-sm font-semibold">More</button>
+            <button data-act="quickSave" class="tap px-5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center gap-1.5 shadow-sm shadow-indigo-300"><i data-lucide="save" class="w-4 h-4"></i>Save</button>
+          </div>
+        </div>
+
+        <!-- Stats breakdown -->
+        <div class="grid grid-cols-3 gap-2" id="statRow"></div>
+
+        <!-- Filters -->
+        <div class="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" id="filterRow"></div>
+
+        <div id="dumpList" class="space-y-3"></div>
+      </div>`;
+    setQcat(qcat);
+    renderDumpList();
+  }
+
+  function setQcat(cat) {
+    qcat = cat;
+    $('qcatRow').innerHTML = Object.entries(CATS).map(([k, c]) => `
+      <button data-act="qcat" data-cat="${k}" class="tap flex-1 rounded-xl text-xs font-bold flex items-center justify-center gap-1 border transition-colors"
+        style="${k === cat ? `background:${c.color};color:#fff;border-color:${c.color}` : `background:#fff;color:${c.color};border-color:${c.soft}`}">
+        <i data-lucide="${c.icon}" class="w-4 h-4"></i>${c.label}</button>`).join('');
+    $('qText').placeholder = CATS[cat].hint;
+    $('qDueRow').classList.toggle('hidden', cat !== 'todo');
+    if (cat === 'todo' && !$('qDue').value) $('qDue').value = toLocalInput(Date.now() + DAY);
+    icons();
+  }
+
+  function renderDumpList() {
+    if (!$('dumpList')) return;
+    const c = updateCounters();
+    $('statRow').innerHTML = Object.entries(CATS).map(([k, cat]) => `
+      <button data-act="filter" data-f="${k}" class="tap rounded-2xl p-3 text-left ring-1 ${filter === k ? 'ring-2' : 'ring-slate-200'} bg-white" style="${filter === k ? `--tw-ring-color:${cat.color}` : ''}">
+        <div class="flex items-center justify-between"><i data-lucide="${cat.icon}" class="w-4 h-4" style="color:${cat.color}"></i><span class="text-xl font-extrabold" style="color:${cat.color}">${c[k]}</span></div>
+        <div class="text-[11px] font-semibold text-slate-500 mt-1">${cat.label}</div>
+      </button>`).join('');
+    const fl = [['all', 'All'], ['personal', 'Personal'], ['notes', 'Notes'], ['todo', 'To-Do'], ['done', 'Completed']];
+    $('filterRow').innerHTML = fl.map(([k, l]) => `<button data-act="filter" data-f="${k}" class="tap shrink-0 px-4 rounded-full text-sm font-semibold ${filter === k ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}">${l}</button>`).join('');
+    let items = S.items.slice();
+    if (filter === 'done') items = items.filter(i => i.cat === 'todo' && i.done);
+    else if (filter !== 'all') items = items.filter(i => i.cat === filter);
+    items.sort((a, b) => {
+      const ad = a.cat === 'todo' && a.done, bd = b.cat === 'todo' && b.done;
+      if (ad !== bd) return ad ? 1 : -1;
+      return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt);
+    });
+    $('dumpList').innerHTML = items.length ? items.map(i => card(i)).join('') : emptyState('Nothing here yet', 'Dump a thought above — or tap the mic and just talk.');
+    icons();
+  }
+
+  function emptyState(t, s) {
+    return `<div class="text-center py-12 px-6">
+      <div class="w-16 h-16 mx-auto rounded-3xl bg-indigo-50 flex items-center justify-center mb-3"><i data-lucide="brain" class="w-8 h-8 text-indigo-400"></i></div>
+      <p class="font-semibold">${t}</p><p class="text-sm text-slate-500 mt-1">${s}</p></div>`;
+  }
+
+  function renderReminders() {
+    const v = $('view-reminders'); updateCounters();
+    const todos = S.items.filter(i => i.cat === 'todo');
+    const active = todos.filter(i => !i.done);
+    const attention = active.filter(i => todoStatus(i) !== 'upcoming').sort((a, b) => a.dueAt - b.dueAt);
+    const upcoming = active.filter(i => todoStatus(i) === 'upcoming').sort((a, b) => a.dueAt - b.dueAt);
+    const done = todos.filter(i => i.done).sort((a, b) => b.doneAt - a.doneAt);
+    // Next ring across all todos
+    const now = Date.now();
+    const next = active.flatMap(i => allReminders(i).filter(r => r.at > now && alarmOn(i, r.key)).map(r => ({ ...r, it: i }))).sort((a, b) => a.at - b.at)[0];
+
+    v.innerHTML = `<div class="p-4 space-y-5">
+      <div class="rounded-3xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white p-4 shadow-lg shadow-indigo-200">
+        <div class="flex items-center gap-2 text-indigo-200 text-xs font-semibold uppercase tracking-wide"><i data-lucide="alarm-clock" class="w-4 h-4"></i>Next alarm</div>
+        ${next ? `<p class="text-lg font-bold mt-1 leading-snug">${esc(next.it.title)}</p>
+          <p class="text-sm text-indigo-100">${esc(next.label)} · ${esc(fmt(next.at))} <span class="opacity-75">(${esc(rel(next.at))})</span></p>`
+        : `<p class="text-lg font-bold mt-1">No alarms scheduled</p><p class="text-sm text-indigo-100">Add a To-Do with a due date to get 5 smart reminders.</p>`}
+        <div class="flex gap-2 mt-3">
+          <button data-act="testChime" class="tap px-3 rounded-xl bg-white/15 text-sm font-semibold flex items-center gap-1.5"><i data-lucide="volume-2" class="w-4 h-4"></i>Test chime</button>
+          <button data-act="enableNotif" class="tap px-3 rounded-xl bg-white/15 text-sm font-semibold flex items-center gap-1.5"><i data-lucide="bell" class="w-4 h-4"></i>${('Notification' in window && Notification.permission === 'granted') ? 'Notifications on' : 'Enable notifications'}</button>
+        </div>
+      </div>
+
+      ${attention.length ? `<div>
+        <h2 class="text-sm font-bold text-amber-700 flex items-center gap-1.5 mb-2"><i data-lucide="siren" class="w-4 h-4"></i>Needs attention · 3-day follow-ups</h2>
+        <div class="space-y-3">${attention.map(i => `<div>${card(i, { alert: true })}${followupStrip(i)}</div>`).join('')}</div>
+      </div>` : ''}
+
+      <div>
+        <h2 class="text-sm font-bold text-slate-700 flex items-center gap-1.5 mb-2"><i data-lucide="calendar-days" class="w-4 h-4"></i>Upcoming · 5x pre-due reminders</h2>
+        <div class="space-y-3">${upcoming.length ? upcoming.map(i => `<div class="bg-white rounded-2xl ring-1 ring-slate-200 overflow-hidden">${card(i).replace('ring-1 ring-slate-200', 'ring-0').replace('shadow-sm', '')}${scheduleList(i)}</div>`).join('') : emptyState('No upcoming To-Dos', 'Tap + to add a task with a due date.')}</div>
+      </div>
+
+      ${done.length ? `<details class="group">
+        <summary class="tap list-none cursor-pointer text-sm font-bold text-slate-500 flex items-center gap-1.5"><i data-lucide="chevron-right" class="w-4 h-4 group-open:rotate-90 transition-transform"></i>Completed (${done.length})</summary>
+        <div class="space-y-3 mt-2">${done.map(i => card(i)).join('')}</div>
+      </details>` : ''}
+    </div>`;
+    icons();
+  }
+
+  function reminderRow(it, r) {
+    const now = Date.now(), past = r.at <= now, on = alarmOn(it, r.key);
+    const tone = r.kind === 'follow' ? 'text-amber-600' : r.kind === 'due' ? 'text-red-600' : 'text-indigo-600';
+    return `<li class="flex items-center gap-2 py-1.5">
+      <span class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold ${past ? 'bg-indigo-600 text-white' : 'bg-indigo-50 ' + tone}">${past ? '✓' : r.kind === 'pre' ? r.key.slice(1) : r.kind === 'due' ? '!' : '+' + r.key.slice(1)}</span>
+      <div class="flex-1 min-w-0">
+        <div class="text-[13px] font-semibold ${past ? 'text-slate-400 line-through' : ''}">${esc(r.label)}</div>
+        <div class="text-[11px] text-slate-500">${esc(fmt(r.at))} · ${esc(rel(r.at))}</div>
+      </div>
+      <button data-act="ring" class="tap flex items-center justify-center rounded-xl text-slate-500" aria-label="Test ring"><i data-lucide="bell-ring" class="w-4 h-4"></i></button>
+      <button data-act="toggleAlarm" data-id="${it.id}" data-key="${r.key}" class="tap flex items-center justify-center" aria-label="Toggle alarm"><span class="switch sm ${on ? 'on' : ''}"></span></button>
+    </li>`;
+  }
+  function scheduleList(it) {
+    return `<details class="border-t border-slate-100 px-4 py-2">
+      <summary class="tap list-none cursor-pointer text-xs font-bold text-indigo-600 flex items-center gap-1"><i data-lucide="list" class="w-4 h-4"></i>Show reminder schedule &amp; alarms</summary>
+      <ul class="mt-1">${[...checkpoints(it), dueReminder(it)].map(r => reminderRow(it, r)).join('')}</ul>
+      <p class="text-[11px] text-slate-400 pb-1">If not done by the due date, daily follow-ups ring on Day +1, +2 and +3.</p>
+    </details>`;
+  }
+  function followupStrip(it) {
+    return `<div class="mt-1 bg-amber-50 rounded-2xl ring-1 ring-amber-200 px-4 py-2">
+      <div class="text-[11px] font-bold text-amber-700 uppercase tracking-wide">Daily follow-ups</div>
+      <ul>${followups(it).map(r => reminderRow(it, r)).join('')}</ul>
+    </div>`;
+  }
+
+  let searchQ = '', searchCat = 'all';
+  function renderSearch() {
+    const v = $('view-search');
+    v.innerHTML = `<div class="p-4 space-y-3">
+      <div class="relative">
+        <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <input id="searchInput" type="search" value="${esc(searchQ)}" placeholder="Search wallet, gift, bill…" class="w-full min-h-[48px] rounded-2xl bg-white ring-1 ring-slate-200 focus:ring-2 focus:ring-indigo-400 outline-none pl-10 pr-12 text-[15px]" />
+        <button data-act="mic" data-target="searchInput" class="mic-btn tap absolute right-1 top-1/2 -translate-y-1/2 rounded-xl flex items-center justify-center text-slate-500" aria-label="Voice search"><i data-lucide="mic" class="w-5 h-5"></i></button>
+      </div>
+      <div id="searchInput-listen" class="hidden flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold">
+        <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Listening…
+        <button data-act="stopMic" class="tap ml-auto px-3 rounded-lg bg-red-600 text-white text-xs font-bold">Stop</button>
+      </div>
+      <div id="searchCats" class="flex gap-2 overflow-x-auto no-scrollbar"></div>
+      <div id="searchResults" class="space-y-3"></div>
+    </div>`;
+    $('searchInput').addEventListener('input', e => { searchQ = e.target.value; renderSearchResults(); });
+    renderSearchResults();
+  }
+  function renderSearchResults() {
+    if (!$('searchResults')) return;
+    $('searchCats').innerHTML = [['all', 'All'], ['personal', 'Personal'], ['notes', 'Notes'], ['todo', 'To-Do']].map(([k, l]) =>
+      `<button data-act="searchCat" data-cat="${k}" class="tap shrink-0 px-4 rounded-full text-sm font-semibold ${searchCat === k ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}">${l}</button>`).join('');
+    const q = searchQ.trim().toLowerCase();
+    let res = S.items.filter(i => searchCat === 'all' || i.cat === searchCat);
+    if (q) res = res.filter(i => (i.title + ' ' + (i.body || '')).toLowerCase().includes(q));
+    res.sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+    $('searchResults').innerHTML = (q ? `<p class="text-xs text-slate-500">${res.length} result${res.length === 1 ? '' : 's'} for “${esc(searchQ.trim())}”</p>` : '') +
+      (res.length ? res.map(i => card(i, { highlight: q ? searchQ.trim() : '' })).join('') : emptyState('No matches', 'Try another word — or search by voice.'));
+    icons();
+  }
+
+  function renderSettings() {
+    const v = $('view-settings'); const lv = level(), pct = S.xp % 100;
+    const ios = isIOS(), standalone = isStandalone();
+    v.innerHTML = `<div class="p-4 space-y-4">
+      <div class="rounded-3xl bg-white ring-1 ring-slate-200 p-4">
+        <div class="flex items-center gap-3">
+          <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-white flex flex-col items-center justify-center shadow-md shadow-indigo-200">
+            <span class="text-[10px] font-semibold leading-none opacity-80">LVL</span><span class="text-xl font-extrabold leading-none">${lv}</span>
+          </div>
+          <div class="flex-1">
+            <div class="flex items-baseline justify-between"><span class="font-bold text-lg">${S.xp} XP</span><span class="text-xs text-slate-500">${100 - pct} XP to Lvl ${lv + 1}</span></div>
+            <div class="h-2.5 rounded-full bg-indigo-50 mt-1.5 overflow-hidden"><div class="h-full rounded-full bg-indigo-600" style="width:${pct}%"></div></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 mt-4 text-center">
+          <div class="rounded-2xl bg-orange-50 py-2.5"><div class="text-xl font-extrabold text-orange-600">🔥 ${S.streak || 0}</div><div class="text-[11px] text-slate-500 font-semibold">Day streak</div></div>
+          <div class="rounded-2xl bg-emerald-50 py-2.5"><div class="text-xl font-extrabold text-emerald-600">${S.stats.done}</div><div class="text-[11px] text-slate-500 font-semibold">Tasks done</div></div>
+          <div class="rounded-2xl bg-amber-50 py-2.5"><div class="text-xl font-extrabold text-amber-600">${S.stats.dumps}</div><div class="text-[11px] text-slate-500 font-semibold">Brain dumps</div></div>
+        </div>
+        <p class="text-[11px] text-slate-400 mt-3 text-center">+5 XP per brain dump · +10 XP per completed To-Do</p>
+      </div>
+
+      <div>
+        <h2 class="text-sm font-bold text-slate-700 mb-2">Badges (${S.badges.length}/${BADGES.length})</h2>
+        <div class="grid grid-cols-4 gap-2">${BADGES.map(b => { const got = S.badges.includes(b.id); return `
+          <div class="rounded-2xl p-2 text-center ${got ? 'bg-white ring-1 ring-indigo-200' : 'bg-slate-100'}" title="${esc(b.desc)}">
+            <div class="w-10 h-10 mx-auto rounded-xl flex items-center justify-center ${got ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-400'}"><i data-lucide="${got ? b.icon : 'lock'}" class="w-5 h-5"></i></div>
+            <div class="text-[10px] font-bold mt-1 leading-tight ${got ? '' : 'text-slate-400'}">${b.name}</div>
+          </div>`; }).join('')}</div>
+      </div>
+
+      <div class="rounded-3xl bg-white ring-1 ring-slate-200 divide-y divide-slate-100 overflow-hidden">
+        ${settingRow('gem', 'Remove Ads (Pro)', 'Hide the ad banner above the navigation', `<button data-act="toggleAds" class="tap flex items-center justify-end" aria-label="Remove ads"><span class="switch ${S.settings.removeAds ? 'on' : ''}"></span></button>`)}
+        ${settingRow('volume-2', 'Alarm sound', 'Play a chime when reminders fire', `<button data-act="toggleSound" class="tap flex items-center justify-end" aria-label="Alarm sound"><span class="switch ${S.settings.sound ? 'on' : ''}"></span></button>`)}
+        ${settingRow('bell-ring', 'Test alarm chime', 'Web Audio API chime', `<button data-act="testChime" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">Ring</button>`)}
+        ${settingRow('bell', 'Notifications', 'System alerts while the app is open', `<button data-act="enableNotif" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">${('Notification' in window && Notification.permission === 'granted') ? 'On ✓' : 'Enable'}</button>`)}
+      </div>
+
+      <div class="rounded-3xl bg-white ring-1 ring-slate-200 divide-y divide-slate-100 overflow-hidden">
+        ${settingRow('smartphone', 'Install app', standalone ? 'Already installed ✓' : ios ? 'Share → Add to Home Screen' : 'Add MindVault to your home screen', standalone ? '' : `<button data-act="install" class="tap px-3 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Install</button>`)}
+        ${settingRow('messages-square', 'Test Messenger Banner', 'Preview the in-app browser warning', `<button data-act="testIab" class="tap px-3 rounded-xl bg-amber-50 text-amber-700 text-sm font-semibold">Test</button>`)}
+        ${settingRow('download', 'Export backup', 'Download all your data as JSON', `<button data-act="export" class="tap px-3 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Export</button>`)}
+        ${settingRow('upload', 'Import backup', 'Restore from a JSON file', `<label class="tap px-3 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold flex items-center cursor-pointer">Import<input id="importFile" type="file" accept="application/json" class="hidden"></label>`)}
+        ${settingRow('trash-2', 'Reset all data', 'Erase items, XP and badges', `<button data-act="reset" class="tap px-3 rounded-xl bg-red-50 text-red-600 text-sm font-semibold">Reset</button>`)}
+      </div>
+
+      <p class="text-center text-[11px] text-slate-400 pt-2">MindVault v1.0 · Your data stays on this device.</p>
+    </div>`;
+    $('importFile').addEventListener('change', importData);
+    icons();
+  }
+  function settingRow(icon, title, sub, control) {
+    return `<div class="flex items-center gap-3 px-4 py-2.5 min-h-[60px]">
+      <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><i data-lucide="${icon}" class="w-5 h-5"></i></div>
+      <div class="flex-1 min-w-0"><div class="text-sm font-semibold">${title}</div><div class="text-[11px] text-slate-500 leading-tight">${sub}</div></div>
+      ${control}
+    </div>`;
+  }
+
+  // ---------- Tabs ----------
+  function setTab(tab) {
+    S.tab = tab; save();
+    stopDictation();
+    document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+    $('view-' + tab).classList.remove('hidden');
+    $('tabTitle').textContent = TAB_TITLES[tab];
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('text-indigo-600', on); b.classList.toggle('text-slate-400', !on);
+    });
+    $('fab').classList.toggle('hidden', tab === 'settings');
+    ({ dump: renderDump, reminders: renderReminders, search: renderSearch, settings: renderSettings })[tab]();
+    $('main').scrollTop = 0;
+    updateCounters();
+  }
+  // Re-render time-sensitive parts without touching inputs
+  function refreshLive() {
+    updateCounters();
+    if (S.tab === 'dump') renderDumpList();
+    else if (S.tab === 'reminders') renderReminders();
+    else if (S.tab === 'search') renderSearchResults();
+  }
+
+  // ---------- Item CRUD ----------
+  function parseQuick(text) {
+    const t = text.trim();
+    const m = t.split(/\s+[—–]\s+|\s+-\s+|\n/);
+    if (m.length > 1) return { title: m[0].trim(), body: t.slice(m[0].length).replace(/^\s*([—–-]|\n)\s*/, '').trim() };
+    if (t.length > 60) { const cut = t.slice(0, 60); const sp = cut.lastIndexOf(' '); const title = (sp > 20 ? cut.slice(0, sp) : cut) + '…'; return { title, body: t }; }
+    return { title: t, body: '' };
+  }
+  function createItem({ cat, title, body, dueAt }) {
+    const now = Date.now();
+    const it = { id: uid(), cat, title, body, createdAt: now, updatedAt: now };
+    if (cat === 'todo') Object.assign(it, { scheduleStart: now, dueAt, done: false, alarms: {}, fired: {} });
+    S.items.unshift(it);
+    S.stats.dumps++;
+    addXP(5, cat === 'todo' ? 'Task saved with 5 reminders' : 'Brain dump saved');
+    // Mark any checkpoints already in the past as fired (e.g. due very soon)
+    save(); tick(true);
+    return it;
+  }
+  function quickSave() {
+    const text = $('qText').value.trim();
+    if (!text) { toast('Type or speak something first 🙂', 'warn'); $('qText').focus(); return; }
+    const { title, body } = parseQuick(text);
+    let dueAt;
+    if (qcat === 'todo') {
+      dueAt = fromLocalInput($('qDue').value);
+      if (!dueAt || isNaN(dueAt)) { toast('Pick a due date & time for this To-Do.', 'warn'); return; }
+      if (dueAt <= Date.now()) { toast('Due date must be in the future.', 'warn'); return; }
+    }
+    stopDictation();
+    createItem({ cat: qcat, title, body, dueAt });
+    $('qText').value = ''; if (qcat === 'todo') $('qDue').value = toLocalInput(Date.now() + DAY);
+    filter = 'all'; renderDumpList();
+  }
+  const getItem = id => S.items.find(i => i.id === id);
+
+  function completeTodo(id) {
+    const it = getItem(id); if (!it || it.done) return;
+    it.done = true; it.doneAt = Date.now(); it.updatedAt = Date.now();
+    if (!it.xpAwarded) { it.xpAwarded = true; S.stats.done++; addXP(10, 'Task completed'); }
+    else touchStreak();
+    save(); refreshLive();
+    celebrate(it);
+  }
+
+  // ---------- Confetti ----------
+  function burst() {
+    if (typeof confetti !== 'function') return;
+    const colors = ['#4F46E5', '#0D9488', '#D97706', '#F472B6', '#22C55E'];
+    confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 }, colors, zIndex: 9999 });
+    setTimeout(() => confetti({ particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 }, colors, zIndex: 9999 }), 200);
+    setTimeout(() => confetti({ particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 }, colors, zIndex: 9999 }), 350);
+  }
+
+  // ---------- Modals ----------
+  function openModal(html) {
+    $('modalCard').innerHTML = html;
+    $('modalHost').classList.remove('hidden');
+    $('modalCard').classList.remove('sheet'); void $('modalCard').offsetWidth; $('modalCard').classList.add('sheet');
+    icons();
+  }
+  function closeModal() { stopDictation(); $('modalHost').classList.add('hidden'); $('modalCard').innerHTML = ''; }
+  $('modalHost').addEventListener('click', e => { if (e.target === $('modalHost')) closeModal(); });
+  const modalHead = (title, icon = '') => `<div class="sticky top-0 bg-white/95 backdrop-blur flex items-center gap-2 px-5 pt-4 pb-2">
+      <div class="absolute left-1/2 -translate-x-1/2 top-1.5 w-10 h-1 rounded-full bg-slate-200 sm:hidden"></div>
+      ${icon ? `<i data-lucide="${icon}" class="w-5 h-5 text-indigo-600"></i>` : ''}<h2 class="text-lg font-bold flex-1">${title}</h2>
+      <button data-act="closeModal" class="tap flex items-center justify-center rounded-xl text-slate-500" aria-label="Close"><i data-lucide="x" class="w-6 h-6"></i></button></div>`;
+
+  let editCat = 'todo', editingId = null;
+  function openAdd(id = null) {
+    editingId = id;
+    const it = id ? getItem(id) : null;
+    editCat = it ? it.cat : (S.tab === 'dump' ? qcat : 'personal');
+    openModal(`${modalHead(it ? 'Edit item' : 'Add to MindVault', it ? 'pencil' : 'plus-circle')}
+      <div class="px-5 pb-5 space-y-3">
+        <div class="grid grid-cols-3 gap-2" id="mCatRow"></div>
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-500">Title</span>
+          <div class="relative mt-1">
+            <input id="mTitle" value="${esc(it ? it.title : '')}" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-400 outline-none px-3 pr-12 text-[15px]" placeholder="e.g. Green wallet" />
+            <button data-act="mic" data-target="mTitle" class="mic-btn tap absolute right-0.5 top-0.5 rounded-xl flex items-center justify-center text-slate-500" aria-label="Dictate title"><i data-lucide="mic" class="w-5 h-5"></i></button>
+          </div>
+        </label>
+        <div id="mTitle-listen" class="hidden flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold"><span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Listening…<button data-act="stopMic" class="tap ml-auto px-3 rounded-lg bg-red-600 text-white text-xs font-bold">Stop</button></div>
+        <label class="block">
+          <span class="text-xs font-semibold text-slate-500">Details</span>
+          <div class="relative mt-1">
+            <textarea id="mBody" rows="4" class="w-full rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-400 outline-none px-3 py-2.5 pr-12 text-[15px]" placeholder="Where, what, why…">${esc(it ? it.body : '')}</textarea>
+            <button data-act="mic" data-target="mBody" class="mic-btn tap absolute right-0.5 top-0.5 rounded-xl flex items-center justify-center text-slate-500" aria-label="Dictate details"><i data-lucide="mic" class="w-5 h-5"></i></button>
+          </div>
+        </label>
+        <div id="mBody-listen" class="hidden flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold"><span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Listening…<button data-act="stopMic" class="tap ml-auto px-3 rounded-lg bg-red-600 text-white text-xs font-bold">Stop</button></div>
+        <div id="mDueWrap" class="hidden">
+          <span class="text-xs font-semibold text-slate-500">Due date &amp; time</span>
+          <input id="mDue" type="datetime-local" value="${it && it.dueAt ? toLocalInput(it.dueAt) : toLocalInput(Date.now() + DAY)}" class="mt-1 w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-400 outline-none px-3 text-[15px]" />
+          <div id="mPreview" class="mt-2 rounded-xl bg-indigo-50 p-3 text-xs text-indigo-800"></div>
+        </div>
+        <button data-act="saveModal" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-indigo-200"><i data-lucide="save" class="w-5 h-5"></i>${it ? 'Save changes' : 'Save (+5 XP)'}</button>
+      </div>`);
+    setEditCat(editCat);
+    $('mDue').addEventListener('input', previewSchedule);
+    setTimeout(() => !it && $('mTitle').focus(), 250);
+  }
+  function setEditCat(cat) {
+    editCat = cat;
+    $('mCatRow').innerHTML = Object.entries(CATS).map(([k, c]) => `
+      <button data-act="mcat" data-cat="${k}" class="tap rounded-xl py-2 text-xs font-bold flex flex-col items-center gap-1 border-2" style="${k === cat ? `background:${c.color};color:#fff;border-color:${c.color}` : `color:${c.color};border-color:${c.soft}`}">
+        <i data-lucide="${c.icon}" class="w-5 h-5"></i>${c.label}</button>`).join('');
+    $('mDueWrap').classList.toggle('hidden', cat !== 'todo');
+    $('mTitle').placeholder = cat === 'personal' ? 'e.g. Green wallet' : cat === 'notes' ? 'e.g. Gift ideas for Mom' : 'e.g. Pay electricity bill';
+    previewSchedule(); icons();
+  }
+  function previewSchedule() {
+    const due = fromLocalInput($('mDue').value), p = $('mPreview'); if (!p) return;
+    if (!due || isNaN(due) || due <= Date.now()) { p.innerHTML = 'Pick a future date to see your 5 auto-spaced reminders.'; return; }
+    const it = editingId ? getItem(editingId) : null;
+    const start = it && it.cat === 'todo' && it.dueAt === due ? (it.scheduleStart || it.createdAt) : Date.now();
+    const cps = checkpoints({ createdAt: start, dueAt: due });
+    p.innerHTML = `<div class="font-bold mb-1 flex items-center gap-1"><i data-lucide="alarm-clock" class="w-3.5 h-3.5"></i>5 reminders will ring at:</div>` +
+      cps.map((c, i) => `<div class="flex justify-between"><span>${i + 1}.</span><span>${esc(fmt(c.at))}</span></div>`).join('') +
+      `<div class="mt-1 opacity-70">+ due alarm, then daily follow-ups for 3 days if not done.</div>`;
+    icons();
+  }
+  function saveModal() {
+    const title = $('mTitle').value.trim(), body = $('mBody').value.trim();
+    if (!title && !body) { toast('Add a title or some details.', 'warn'); return; }
+    let dueAt;
+    if (editCat === 'todo') {
+      dueAt = fromLocalInput($('mDue').value);
+      if (!dueAt || isNaN(dueAt)) { toast('Pick a due date & time.', 'warn'); return; }
+    }
+    const finalTitle = title || parseQuick(body).title;
+    if (editingId) {
+      const it = getItem(editingId);
+      const dueChanged = editCat === 'todo' && (it.cat !== 'todo' || it.dueAt !== dueAt);
+      if (dueChanged && dueAt <= Date.now()) { toast('Due date must be in the future.', 'warn'); return; }
+      Object.assign(it, { cat: editCat, title: finalTitle, body: title ? body : (parseQuick(body).body || body), updatedAt: Date.now() });
+      if (editCat === 'todo' && dueChanged) Object.assign(it, { dueAt, scheduleStart: Date.now(), done: false, fired: {}, alarms: it.alarms || {} });
+      save(); tick(true); toast('Saved ✓', 'ok');
+    } else {
+      if (editCat === 'todo' && dueAt <= Date.now()) { toast('Due date must be in the future.', 'warn'); return; }
+      createItem({ cat: editCat, title: finalTitle, body: title ? body : parseQuick(body).body, dueAt });
+    }
+    closeModal(); refreshLive();
+  }
+
+  function openMenu(id) {
+    const it = getItem(id); if (!it) return;
+    openModal(`${modalHead(esc(it.title))}
+      <div class="px-5 pb-5 space-y-2">
+        <button data-act="edit" data-id="${id}" class="tap w-full rounded-2xl bg-slate-50 px-4 py-3 flex items-center gap-3 font-semibold"><i data-lucide="pencil" class="w-5 h-5 text-slate-500"></i>Edit</button>
+        ${it.cat === 'todo' && !it.done ? `
+          <button data-act="schedule" data-id="${id}" class="tap w-full rounded-2xl bg-slate-50 px-4 py-3 flex items-center gap-3 font-semibold"><i data-lucide="alarm-clock" class="w-5 h-5 text-indigo-500"></i>Reminder schedule &amp; alarms</button>
+          <button data-act="move" data-id="${id}" class="tap w-full rounded-2xl bg-slate-50 px-4 py-3 flex items-center gap-3 font-semibold"><i data-lucide="calendar-plus" class="w-5 h-5 text-slate-500"></i>Move to other date</button>
+          <button data-act="done" data-id="${id}" class="tap w-full rounded-2xl bg-emerald-50 text-emerald-700 px-4 py-3 flex items-center gap-3 font-semibold"><i data-lucide="check-circle-2" class="w-5 h-5"></i>Mark as done</button>` : ''}
+        <button data-act="copyItem" data-id="${id}" class="tap w-full rounded-2xl bg-slate-50 px-4 py-3 flex items-center gap-3 font-semibold"><i data-lucide="copy" class="w-5 h-5 text-slate-500"></i>Copy text</button>
+        <button data-act="delete" data-id="${id}" class="tap w-full rounded-2xl bg-red-50 text-red-600 px-4 py-3 flex items-center gap-3 font-semibold"><i data-lucide="trash-2" class="w-5 h-5"></i>Delete</button>
+      </div>`);
+  }
+
+  function openSchedule(id) {
+    const it = getItem(id); if (!it) return;
+    openModal(`${modalHead('Smart reminders', 'alarm-clock')}
+      <div class="px-5 pb-5">
+        <p class="font-semibold">${esc(it.title)}</p>
+        <p class="text-xs text-slate-500 mb-2">Due ${esc(fmt(it.dueAt))} · ${esc(rel(it.dueAt))}</p>
+        <div class="mb-3">${tracker(it)}</div>
+        <p class="text-[11px] text-slate-500 mb-1">The time between ${esc(fmtShort(it.scheduleStart || it.createdAt))} and the due date is split evenly into 5 checkpoints.</p>
+        <ul class="divide-y divide-slate-100">${allReminders(it).map(r => reminderRow(it, r)).join('')}</ul>
+      </div>`);
+  }
+
+  function openMove(id) {
+    const it = getItem(id); if (!it) return;
+    const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0);
+    const opts = [['In 3 hours', Date.now() + 3 * 36e5], ['Tomorrow 9 AM', t.getTime()], ['In 3 days', Date.now() + 3 * DAY], ['Next week', Date.now() + 7 * DAY]];
+    openModal(`${modalHead('📅 Move to other date')}
+      <div class="px-5 pb-5 space-y-3">
+        <p class="text-sm text-slate-600">New due date for <b>${esc(it.title)}</b>. 5 fresh reminders will be spaced from now until then.</p>
+        <div class="grid grid-cols-2 gap-2">${opts.map(([l, ts]) => `<button data-act="movePick" data-ts="${ts}" class="tap rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">${l}</button>`).join('')}</div>
+        <input id="moveDue" type="datetime-local" value="${toLocalInput(t.getTime())}" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 outline-none focus:border-indigo-400" />
+        <button data-act="moveSave" data-id="${id}" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold">Reschedule</button>
+      </div>`);
+  }
+  function moveSave(id) {
+    const it = getItem(id), due = fromLocalInput($('moveDue').value);
+    if (!due || isNaN(due) || due <= Date.now()) { toast('Pick a future date & time.', 'warn'); return; }
+    Object.assign(it, { dueAt: due, scheduleStart: Date.now(), fired: {}, done: false, updatedAt: Date.now() });
+    save(); tick(true); closeModal(); refreshLive();
+    toast(`Moved to ${fmtShort(due)} · 5 new reminders set`, 'ok');
+  }
+
+  // ---------- Celebration & sharing ----------
+  const appUrl = () => location.href.split('#')[0].split('?')[0];
+  const shareText = it => `✅ I just completed "${it.title}" on MindVault! +10 XP · 🔥 ${S.streak || 1}-day streak · Level ${level()}. #MindVault #GetItDone`;
+  function celebrate(it, fresh = true) {
+    if (fresh) burst();
+    if (fresh && S.settings.sound) { const ctx = audio(); if (ctx) chime(1); }
+    const text = shareText(it), url = appUrl();
+    openModal(`<div class="relative px-6 pt-8 pb-6 text-center">
+      <button data-act="closeModal" class="tap absolute right-3 top-3 flex items-center justify-center rounded-xl text-slate-400" aria-label="Close"><i data-lucide="x" class="w-6 h-6"></i></button>
+      <div class="text-6xl">🎉</div>
+      <h2 class="text-2xl font-extrabold mt-2">Congratulations!</h2>
+      <p class="text-slate-500 text-sm mt-1">You completed</p>
+      <p class="font-bold text-lg mt-0.5">“${esc(it.title)}”</p>
+      <div class="flex justify-center gap-2 mt-4">
+        <span class="rounded-full bg-indigo-600 text-white px-4 py-2 text-sm font-bold">+10 XP</span>
+        <span class="rounded-full bg-orange-100 text-orange-700 px-4 py-2 text-sm font-bold">🔥 ${S.streak || 1}-day streak</span>
+        <span class="rounded-full bg-slate-100 text-slate-700 px-4 py-2 text-sm font-bold">Lvl ${level()}</span>
+      </div>
+      <p class="text-xs font-semibold text-slate-400 uppercase tracking-wide mt-6 mb-2">Share your win</p>
+      <div class="grid grid-cols-5 gap-2">
+        ${shareBtn('nativeShare', 'share-2', 'Share', '#0f172a')}
+        ${shareBtn('shareX', '', 'X', '#000', '<span class="font-black text-lg leading-none">𝕏</span>')}
+        ${shareBtn('shareFb', 'facebook', 'Facebook', '#1877F2')}
+        ${shareBtn('shareWa', 'message-circle', 'WhatsApp', '#25D366')}
+        ${shareBtn('shareCopy', 'copy', 'Copy', '#64748b')}
+      </div>
+      <button data-act="closeModal" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold mt-6">Keep going 💪</button>
+    </div>`);
+    $('modalCard').dataset.shareText = text; $('modalCard').dataset.shareUrl = url;
+  }
+  const shareBtn = (act, icon, label, color, inner) => `<button data-act="${act}" class="tap flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-600">
+      <span class="w-11 h-11 rounded-2xl flex items-center justify-center text-white" style="background:${color}">${inner || `<i data-lucide="${icon}" class="w-5 h-5"></i>`}</span>${label}</button>`;
+  function openShareUrl(u) { window.open(u, '_blank', 'noopener'); }
+  async function copyText(t, okMsg = 'Copied!') {
+    try { await navigator.clipboard.writeText(t); toast(okMsg, 'ok'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
+      try { document.execCommand('copy'); toast(okMsg, 'ok'); } catch (e2) { toast('Copy failed — long-press to copy instead.', 'warn'); }
+      ta.remove();
+    }
+  }
+
+  // ---------- Voice dictation (Web Speech API) ----------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, recTarget = null;
+  function setListening(targetId) {
+    document.querySelectorAll('.mic-btn').forEach(b => b.classList.toggle('mic-live', !!targetId && b.dataset.target === targetId));
+    document.querySelectorAll('[id$="-listen"]').forEach(el => el.classList.toggle('hidden', !targetId || el.id !== targetId + '-listen'));
+  }
+  function startDictation(targetId) {
+    if (!SR) { toast('Voice dictation isn’t supported in this browser. Try Chrome or Safari — or use your keyboard’s mic.', 'warn', 4500); return; }
+    if (rec && recTarget === targetId) { stopDictation(); return; }
+    stopDictation();
+    const el = $(targetId); if (!el) return;
+    const base = el.value ? el.value.replace(/\s*$/, ' ') : '';
+    let finalText = '';
+    try {
+      rec = new SR(); recTarget = targetId;
+      rec.lang = navigator.language || 'en-US';
+      rec.interimResults = true; rec.continuous = true;
+      rec.onresult = e => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+        }
+        el.value = base + finalText + interim;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      rec.onerror = e => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Microphone permission denied. Allow mic access in your browser settings, then try again.', 'warn', 5000);
+        else if (e.error === 'no-speech') toast('Didn’t catch that — try again.', 'warn');
+        else if (e.error !== 'aborted') toast('Voice error: ' + e.error, 'warn');
+      };
+      rec.onend = () => { rec = null; recTarget = null; setListening(null); };
+      rec.start(); setListening(targetId);
+    } catch (err) { rec = null; recTarget = null; setListening(null); toast('Could not start the microphone.', 'warn'); }
+  }
+  function stopDictation() { if (rec) { try { rec.stop(); } catch (e) {} } setListening(null); }
+
+  // ---------- In-app browser (Messenger / FB / IG) ----------
+  const ua = navigator.userAgent || '';
+  const isInApp = () => /FBAN|FBAV|FB_IAB|FBIOS|FB4A|Messenger|MESSENGER|Instagram/i.test(ua);
+  const isIOS = () => /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  function showIabBanner() { $('iabBanner').classList.remove('hidden'); $('header').classList.remove('pt-safe'); icons(); }
+  function hideIabBanner() { $('iabBanner').classList.add('hidden'); $('header').classList.add('pt-safe'); }
+  function openIabModal() {
+    const app = /Instagram/i.test(ua) ? 'Instagram' : /Messenger/i.test(ua) ? 'Messenger' : /FBAN|FBAV|FB_IAB|FBIOS/i.test(ua) ? 'Facebook' : 'Messenger';
+    openModal(`${modalHead('Open in Safari', 'compass')}
+      <div class="px-5 pb-6 space-y-4">
+        <p class="text-sm text-slate-600">You're viewing MindVault inside <b>${app}</b>'s browser. Alarms, voice and installing to your Home Screen work best in Safari (or Chrome on Android).</p>
+        <button data-act="copyLink" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center gap-2"><i data-lucide="link" class="w-5 h-5"></i>Copy Link</button>
+        <ol class="space-y-2.5">
+          ${[['Tap the <b>•••</b> menu', 'Top-right or bottom-right of the screen'], ['Choose <b>Open in Safari</b>', 'Or “Open in external browser” / paste the copied link'], ['Tap <b>Share</b> → <b>Add to Home Screen</b>', 'MindVault now opens like a real app']].map(([a, b], i) => `
+          <li class="flex gap-3 items-start rounded-2xl bg-slate-50 p-3">
+            <span class="w-7 h-7 rounded-full bg-indigo-600 text-white text-sm font-bold flex items-center justify-center shrink-0">${i + 1}</span>
+            <div><div class="text-sm">${a}</div><div class="text-[11px] text-slate-500">${b}</div></div>
+          </li>`).join('')}
+        </ol>
+      </div>`);
+  }
+
+  // ---------- Install prompt ----------
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); deferredPrompt = e;
+    if (!S.settings.installDismissed && !isStandalone() && !isInApp()) { $('installBanner').classList.remove('hidden'); icons(); }
+  });
+  window.addEventListener('appinstalled', () => { $('installBanner').classList.add('hidden'); toast('MindVault installed 🎉', 'ok'); deferredPrompt = null; });
+  async function doInstall() {
+    if (isInApp()) { openIabModal(); return; }
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      deferredPrompt = null; $('installBanner').classList.add('hidden');
+      if (outcome === 'accepted') toast('Installing MindVault…', 'ok');
+      return;
+    }
+    openIosInstall();
+  }
+  function openIosInstall() {
+    const ios = isIOS();
+    openModal(`${modalHead('Add to Home Screen', 'smartphone')}
+      <div class="px-5 pb-6 space-y-3">
+        <p class="text-sm text-slate-600">${ios ? 'Install MindVault in 2 quick steps in Safari:' : 'Use your browser menu to install MindVault:'}</p>
+        <div class="flex gap-3 items-center rounded-2xl bg-slate-50 p-3">
+          <span class="w-7 h-7 rounded-full bg-indigo-600 text-white text-sm font-bold flex items-center justify-center shrink-0">1</span>
+          <div class="flex-1 text-sm">${ios ? 'Tap the <b>Share</b> button in Safari’s toolbar' : 'Open the browser menu <b>⋮</b>'}</div>
+          <i data-lucide="${ios ? 'share' : 'more-vertical'}" class="w-6 h-6 text-indigo-600"></i>
+        </div>
+        <div class="flex gap-3 items-center rounded-2xl bg-slate-50 p-3">
+          <span class="w-7 h-7 rounded-full bg-indigo-600 text-white text-sm font-bold flex items-center justify-center shrink-0">2</span>
+          <div class="flex-1 text-sm">Choose <b>${ios ? 'Add to Home Screen' : 'Install app / Add to Home screen'}</b></div>
+          <i data-lucide="square-plus" class="w-6 h-6 text-indigo-600"></i>
+        </div>
+        <button data-act="closeModal" class="tap w-full min-h-[48px] rounded-2xl bg-slate-900 text-white font-bold">Got it</button>
+      </div>`);
+  }
+
+  // ---------- Data import/export ----------
+  function exportData() {
+    const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `mindvault-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function importData(e) {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const d = JSON.parse(r.result);
+        if (!Array.isArray(d.items)) throw new Error('bad file');
+        S = Object.assign(defaultState(), d, { settings: Object.assign(defaultState().settings, d.settings || {}) });
+        save(); applyAds(); toast('Backup restored ✓', 'ok'); setTab('settings');
+      } catch (err) { toast('That file isn’t a MindVault backup.', 'warn'); }
+    };
+    r.readAsText(f);
+  }
+
+  function applyAds() { document.body.classList.toggle('no-ads', !!S.settings.removeAds); }
+
+  // ---------- Event delegation ----------
+  document.addEventListener('click', e => {
+    const nav = e.target.closest('[data-tab]');
+    if (nav) { setTab(nav.dataset.tab); return; }
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const id = b.dataset.id, act = b.dataset.act;
+    switch (act) {
+      case 'qcat': setQcat(b.dataset.cat); break;
+      case 'mcat': setEditCat(b.dataset.cat); break;
+      case 'quickSave': quickSave(); break;
+      case 'openAdd': openAdd(); break;
+      case 'edit': openAdd(id); break;
+      case 'saveModal': saveModal(); break;
+      case 'closeModal': closeModal(); break;
+      case 'filter': filter = (filter === b.dataset.f && b.dataset.f !== 'all') ? 'all' : b.dataset.f; renderDumpList(); break;
+      case 'searchCat': searchCat = b.dataset.cat; renderSearchResults(); break;
+      case 'menu': openMenu(id); break;
+      case 'schedule': openSchedule(id); break;
+      case 'move': openMove(id); break;
+      case 'movePick': $('moveDue').value = toLocalInput(+b.dataset.ts); break;
+      case 'moveSave': moveSave(id); break;
+      case 'done': closeModal(); completeTodo(id); break;
+      case 'reopen': { const it = getItem(id); it.done = false; it.updatedAt = Date.now(); save(); refreshLive(); toast('Task reopened', 'info'); break; }
+      case 'share': { const it = getItem(id); celebrate(it, false); break; }
+      case 'delete': {
+        const idx = S.items.findIndex(i => i.id === id); if (idx < 0) break;
+        const [removed] = S.items.splice(idx, 1); save(); closeModal(); refreshLive();
+        toast(`Deleted “${removed.title}”`, 'info');
+        break;
+      }
+      case 'copyItem': { const it = getItem(id); copyText(`${it.title}${it.body ? ' — ' + it.body : ''}`); closeModal(); break; }
+      case 'toggleAlarm': {
+        const it = getItem(id); it.alarms = it.alarms || {};
+        it.alarms[b.dataset.key] = !alarmOn(it, b.dataset.key);
+        save(); b.querySelector('.switch').classList.toggle('on', alarmOn(it, b.dataset.key));
+        toast(alarmOn(it, b.dataset.key) ? 'Alarm on 🔔' : 'Alarm off 🔕', 'info', 1400);
+        break;
+      }
+      case 'ring': case 'testChime': chime(); break;
+      case 'mic': startDictation(b.dataset.target); break;
+      case 'stopMic': stopDictation(); break;
+      case 'toggleAds': S.settings.removeAds = !S.settings.removeAds; save(); applyAds(); b.querySelector('.switch').classList.toggle('on', S.settings.removeAds); toast(S.settings.removeAds ? 'Ads removed — thanks for going Pro ✨' : 'Ads shown', 'ok'); break;
+      case 'goPro': setTab('settings'); break;
+      case 'toggleSound': S.settings.sound = !S.settings.sound; save(); b.querySelector('.switch').classList.toggle('on', S.settings.sound); break;
+      case 'enableNotif':
+        if (!('Notification' in window)) { toast('Notifications aren’t supported here. On iPhone, install to Home Screen first.', 'warn', 4500); break; }
+        Notification.requestPermission().then(p => { toast(p === 'granted' ? 'Notifications enabled 🔔' : 'Notifications blocked', p === 'granted' ? 'ok' : 'warn'); if (p === 'granted') notify('MindVault', 'Reminders will show here.'); refreshLive(); if (S.tab === 'settings') renderSettings(); });
+        break;
+      case 'install': doInstall(); break;
+      case 'dismissInstall': S.settings.installDismissed = true; save(); $('installBanner').classList.add('hidden'); break;
+      case 'testIab': showIabBanner(); openIabModal(); break;
+      case 'openIabModal': openIabModal(); break;
+      case 'dismissIab': S.settings.iabDismissed = true; save(); hideIabBanner(); break;
+      case 'copyLink': copyText(appUrl(), 'Link copied — paste it in Safari'); break;
+      case 'nativeShare': {
+        const t = $('modalCard').dataset.shareText, u = $('modalCard').dataset.shareUrl;
+        if (navigator.share) navigator.share({ title: 'MindVault', text: t, url: u }).catch(() => {});
+        else copyText(`${t} ${u}`, 'Sharing not supported — text copied instead');
+        break;
+      }
+      case 'shareX': openShareUrl(`https://twitter.com/intent/tweet?text=${encodeURIComponent($('modalCard').dataset.shareText)}&url=${encodeURIComponent($('modalCard').dataset.shareUrl)}`); break;
+      case 'shareFb': openShareUrl(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent($('modalCard').dataset.shareUrl)}&quote=${encodeURIComponent($('modalCard').dataset.shareText)}`); break;
+      case 'shareWa': openShareUrl(`https://wa.me/?text=${encodeURIComponent($('modalCard').dataset.shareText + ' ' + $('modalCard').dataset.shareUrl)}`); break;
+      case 'shareCopy': copyText(`${$('modalCard').dataset.shareText} ${$('modalCard').dataset.shareUrl}`, 'Achievement copied 🏆'); break;
+      case 'export': exportData(); break;
+      case 'reset':
+        if (confirm('Erase all MindVault data on this device? This cannot be undone.')) { localStorage.removeItem(LS_KEY); S = load(); applyAds(); setTab('dump'); toast('Fresh start ✨', 'ok'); }
+        break;
+    }
+  });
+  // Ctrl/Cmd+Enter to save quick capture
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      if (e.target.id === 'qText') quickSave();
+      else if (e.target.id === 'mTitle' || e.target.id === 'mBody') saveModal();
+    }
+    if (e.key === 'Escape' && !$('modalHost').classList.contains('hidden')) closeModal();
+  });
+
+  // ---------- Boot ----------
+  function boot() {
+    applyAds();
+    tick(true); // silently mark reminders that passed while the app was closed
+    setTab(S.tab && TAB_TITLES[S.tab] ? S.tab : 'dump');
+    if (isInApp() && !S.settings.iabDismissed) showIabBanner();
+    // iOS Safari has no beforeinstallprompt — show our own banner with the 2-step guide
+    if (isIOS() && !isStandalone() && !isInApp() && !S.settings.installDismissed) $('installBanner').classList.remove('hidden');
+    icons();
+    setInterval(() => tick(false), 15000);
+    // Refresh relative times every minute (Reminders tab only refreshes when an alarm fires, so open panels stay open)
+    setInterval(() => { if (S.tab !== 'reminders' && $('modalHost').classList.contains('hidden')) refreshLive(); else updateCounters(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(false); });
+    if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+      navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW registration failed', err));
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
+</script>
+</body>
+</html>
