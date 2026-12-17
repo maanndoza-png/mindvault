@@ -1,10 +1,11 @@
 /* MindVault service worker — offline caching + installability */
-const CACHE = 'mindvault-v1';
+const CACHE = 'mindvault-v2';
 const APP_SHELL = ['./', './index.html', './manifest.json', './icon.png'];
 const CDN = [
   'https://cdn.tailwindcss.com',
   'https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js',
-  'https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js'
+  'https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js',
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js'
 ];
 
 self.addEventListener('install', event => {
@@ -57,6 +58,16 @@ self.addEventListener('fetch', event => {
       })
     );
   }
+});
+
+// Alarm pushed from the server (works when the app is closed)
+self.addEventListener('push', event => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { title: 'MindVault', body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'MindVault reminder', {
+    body: d.body || '', icon: 'icon.png', badge: 'icon.png', tag: d.tag || 'mindvault', renotify: true,
+    requireInteraction: true, vibrate: [200, 100, 200, 100, 400], data: { url: d.url || './index.html' }
+  }));
 });
 
 // Focus the app when a reminder notification is tapped

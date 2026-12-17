@@ -10,5 +10,5 @@ No build step. Upload these 4 files to the root of any static host:
 Notes
 - Must be served over HTTPS for the service worker, install prompt, mic and notifications to work (all three hosts do this).
 - Ad slot: paste your AdSense / affiliate code where the `AD BANNER SLOT` comment is in `index.html`.
-- Reminders ring while the app is open (or in a recently-used tab). Browsers don't let a website ring alarms when fully closed without a push server.
-- When you change files, bump `CACHE = 'mindvault-v1'` in `sw.js` so installed copies update.
+- Push alarms (app closed) come from the Supabase function `send-alarms`, run every minute by pg_cron. On iPhone they need the app added to the Home Screen (iOS 16.4+) and turned on in Settings.
+- When you change files, bump `CACHE = 'mindvault-vN'` in `sw.js` so installed copies update.

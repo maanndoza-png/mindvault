@@ -20,6 +20,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -109,12 +110,11 @@
       </div>
       <div class="text-right">
         <div class="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1 text-xs font-bold">
-          <i data-lucide="layers" class="w-3.5 h-3.5"></i><span id="countTotal">0</span> items
+          <span id="syncDot" class="hidden w-2 h-2 rounded-full" title="Synced"></span><i data-lucide="layers" class="w-3.5 h-3.5"></i><span id="countTotal">0</span> items
         </div>
         <div class="flex justify-end gap-1.5 mt-1 text-[10px] font-semibold">
-          <span class="flex items-center gap-0.5" style="color:#0D9488"><span class="w-1.5 h-1.5 rounded-full" style="background:#0D9488"></span><span id="countPersonal">0</span></span>
-          <span class="flex items-center gap-0.5" style="color:#D97706"><span class="w-1.5 h-1.5 rounded-full" style="background:#D97706"></span><span id="countNotes">0</span></span>
-          <span class="flex items-center gap-0.5" style="color:#4F46E5"><span class="w-1.5 h-1.5 rounded-full" style="background:#4F46E5"></span><span id="countTodo">0</span></span>
+          <span class="flex items-center gap-0.5" style="color:#0D9488" title="Say Anything"><span class="w-1.5 h-1.5 rounded-full" style="background:#0D9488"></span><span id="countSay">0</span> say</span>
+          <span class="flex items-center gap-0.5" style="color:#4F46E5" title="To-Do"><span class="w-1.5 h-1.5 rounded-full" style="background:#4F46E5"></span><span id="countTodo">0</span> to-do</span>
         </div>
       </div>
     </div>
@@ -133,6 +133,7 @@
   <main id="main" class="flex-1 overflow-y-auto no-scrollbar">
     <section id="view-dump" class="view"></section>
     <section id="view-reminders" class="view hidden"></section>
+    <section id="view-calendar" class="view hidden"></section>
     <section id="view-search" class="view hidden"></section>
     <section id="view-settings" class="view hidden"></section>
   </main>
@@ -158,12 +159,15 @@
       </div>
     </div>
     <nav class="bg-white border-t border-slate-200 pb-safe" aria-label="Main navigation">
-      <div class="grid grid-cols-4 h-16">
+      <div class="grid grid-cols-5 h-16">
         <button data-tab="dump" class="nav-btn tap flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
-          <i data-lucide="brain" class="w-6 h-6"></i>Dump
+          <i data-lucide="house" class="w-6 h-6"></i>Home
         </button>
         <button data-tab="reminders" class="nav-btn tap relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
-          <span class="relative"><i data-lucide="bell-ring" class="w-6 h-6"></i><span id="remBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] leading-[18px] text-center"></span></span>Reminders
+          <span class="relative"><i data-lucide="list-checks" class="w-6 h-6"></i><span id="remBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] leading-[18px] text-center"></span></span>To-Do
+        </button>
+        <button data-tab="calendar" class="nav-btn tap flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
+          <i data-lucide="calendar-days" class="w-6 h-6"></i>Calendar
         </button>
         <button data-tab="search" class="nav-btn tap flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
           <i data-lucide="search" class="w-6 h-6"></i>Search
@@ -178,6 +182,16 @@
   <!-- Modal host -->
   <div id="modalHost" class="hidden absolute inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px]">
     <div id="modalCard" class="sheet w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl max-h-[92%] overflow-y-auto no-scrollbar pb-safe"></div>
+  </div>
+
+  <!-- Sign in / create account -->
+  <div id="authScreen" class="hidden absolute inset-0 z-[55] overflow-y-auto bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-900 text-white pt-safe pb-safe">
+    <div class="min-h-full flex flex-col justify-center px-6 py-10 max-w-sm mx-auto">
+      <div class="w-16 h-16 rounded-3xl bg-white/15 flex items-center justify-center mb-4"><i data-lucide="brain" class="w-9 h-9"></i></div>
+      <h2 class="text-3xl font-extrabold">MindVault</h2>
+      <p class="text-indigo-100 mt-1 mb-6">Sign in so your notes, To-Dos and photos are backed up and synced on all your devices.</p>
+      <div id="authBody"></div>
+    </div>
   </div>
 
   <!-- Toasts -->
@@ -196,11 +210,10 @@
   const LS_KEY = 'mindvault.v1';
   const DAY = 864e5;
   const CATS = {
-    personal: { label: 'Personal', color: '#0D9488', soft: '#CCFBF1', icon: 'key-round', hint: 'Where did I leave it? e.g. "Green wallet — front door cabinet"' },
-    notes:    { label: 'Notes',    color: '#D97706', soft: '#FEF3C7', icon: 'lightbulb', hint: 'Ideas, thoughts, brain dumps…' },
-    todo:     { label: 'To-Do',    color: '#4F46E5', soft: '#E0E7FF', icon: 'list-checks', hint: 'Something to do, with a due date & time' }
+    say:  { label: 'Say Anything', color: '#0D9488', soft: '#CCFBF1', icon: 'message-square-text', hint: 'Say anything here… e.g. "Green wallet — front door cabinet"' },
+    todo: { label: 'To-Do List',   color: '#4F46E5', soft: '#E0E7FF', icon: 'list-checks', hint: 'What needs to be done? You\'ll pick when next.' }
   };
-  const TAB_TITLES = { dump: 'Brain Dump', reminders: 'Reminders', search: 'Search', settings: 'Settings' };
+  const TAB_TITLES = { dump: 'Home', reminders: 'To-Do List', calendar: 'Calendar', search: 'Search', settings: 'Settings' };
   const BADGES = [
     { id: 'first_dump', name: 'First Dump',    icon: 'sparkles',  test: s => s.stats.dumps >= 1,  desc: 'Save your first brain dump' },
     { id: 'dump_10',    name: 'Brain Unloaded', icon: 'brain',    test: s => s.stats.dumps >= 10, desc: 'Save 10 brain dumps' },
@@ -232,7 +245,7 @@
     if (s === 'now') return 'just now';
     return diff > 0 ? `in ${s}` : `${s} ago`;
   }
-  const icons = () => { try { window.lucide && lucide.createIcons(); } catch (e) {} };
+  const icons = () => { try { window.lucide && lucide.createIcons(); } catch (e) {} try { hydratePhotos(); } catch (e) {} };
 
   // ---------- State ----------
   let S = load();
@@ -241,28 +254,35 @@
     return {
       version: 1,
       items: [
-        { id: uid(), cat: 'personal', title: 'Green wallet', body: 'Left it in the front door cabinet.', createdAt: now - 3000, updatedAt: now - 3000 },
-        { id: uid(), cat: 'notes', title: 'Gift ideas for Mom', body: 'Ceramic mug, lavender candle, or scarf.', createdAt: now - 2000, updatedAt: now - 2000 },
+        { id: uid(), cat: 'say', title: 'Green wallet', body: 'Left it in the front door cabinet.', createdAt: now - 3000, updatedAt: now - 3000 },
+        { id: uid(), cat: 'say', title: 'Gift ideas for Mom', body: 'Ceramic mug, lavender candle, or scarf.', createdAt: now - 2000, updatedAt: now - 2000 },
         { id: uid(), cat: 'todo', title: 'Pay electricity bill', body: 'Check the online banking app before the cut-off.', createdAt: now - 1000, updatedAt: now - 1000,
           scheduleStart: now - 1000, dueAt: now + 5 * DAY, done: false, alarms: {}, fired: {} }
       ],
       xp: 0, streak: 0, lastActiveDay: null,
       stats: { dumps: 0, done: 0 },
       badges: [],
-      settings: { removeAds: false, sound: true, iabDismissed: false, installDismissed: false },
+      settings: { removeAds: false, sound: true, iabDismissed: false, installDismissed: false, pinHash: null },
       tab: 'dump'
     };
   }
   function load() {
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (raw) { const s = JSON.parse(raw); return Object.assign(defaultState(), s, { settings: Object.assign(defaultState().settings, s.settings || {}) }); }
+      if (raw) { const s = JSON.parse(raw); return migrate(Object.assign(defaultState(), s, { settings: Object.assign(defaultState().settings, s.settings || {}) })); }
     } catch (e) { console.warn('Load failed', e); }
     const s = defaultState();
     try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch (e) {}
     return s;
   }
-  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — could not save.', 'warn'); } }
+  // v1 had Personal + Notes; v2 merges them into "Say Anything"
+  function migrate(s) {
+    (s.items || []).forEach(i => { if (i.cat === 'personal' || i.cat === 'notes') i.cat = 'say'; i.photos = i.photos || []; });
+    if (!TAB_TITLES[s.tab]) s.tab = 'dump';
+    return s;
+  }
+  function saveLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { toast('Storage is full — could not save.', 'warn'); } }
+  function save() { try { stampChanges(); } catch (e) {} saveLocal(); try { scheduleSync(); } catch (e) {} }
 
   // ---------- Reminder engine ----------
   // 5 checkpoints evenly spaced between creation (or re-schedule) time and the due time.
@@ -316,11 +336,11 @@
   ['touchstart', 'pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => audio(), { once: true, passive: true }));
 
   // ---------- Notifications ----------
-  async function notify(title, body) {
+  async function notify(title, body, tag) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     try {
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
-      if (reg && reg.showNotification) reg.showNotification(title, { body, icon: 'icon.png', badge: 'icon.png', tag: 'mv-' + title });
+      if (reg && reg.showNotification) reg.showNotification(title, { body, icon: 'icon.png', badge: 'icon.png', tag: tag || ('mv-' + title) });
       else new Notification(title, { body, icon: 'icon.png' });
     } catch (e) {}
   }
@@ -339,7 +359,7 @@
           if (S.settings.sound) chime();
           const msg = r.kind === 'due' ? 'is due now!' : r.kind === 'follow' ? `is overdue — ${r.label}` : `— ${r.label}, due ${rel(it.dueAt)}`;
           toast(`⏰ "${it.title}" ${msg}`, r.kind === 'pre' ? 'info' : 'warn', 6000);
-          notify('MindVault reminder', `${it.title} ${msg}`);
+          notify('⏰ ' + it.title, `"${it.title}" ${msg}`, `mv-${it.id}-${r.key}`);
         }
       });
     });
@@ -384,11 +404,10 @@
 
   // ---------- Counters ----------
   function updateCounters() {
-    const c = { personal: 0, notes: 0, todo: 0 };
-    S.items.forEach(i => c[i.cat]++);
+    const c = { say: 0, todo: 0 };
+    S.items.forEach(i => { if (c[i.cat] !== undefined) c[i.cat]++; });
     $('countTotal').textContent = S.items.length;
-    $('countPersonal').textContent = c.personal;
-    $('countNotes').textContent = c.notes;
+    $('countSay').textContent = c.say;
     $('countTodo').textContent = c.todo;
     const attn = S.items.filter(i => i.cat === 'todo' && !i.done && Date.now() >= i.dueAt).length;
     const b = $('remBadge'); b.textContent = attn; b.classList.toggle('hidden', !attn);
@@ -449,6 +468,7 @@
           </div>
           <h3 class="font-semibold leading-snug ${isDone ? 'line-through text-slate-500' : ''}">${mark(it.title)}</h3>
           ${it.body ? `<p class="text-sm text-slate-600 mt-0.5 line-clamp-3 whitespace-pre-line">${mark(it.body)}</p>` : ''}
+          ${(it.photos || []).length ? `<div class="flex gap-2 flex-wrap mt-2">${photoThumbs(it.photos)}</div>` : ''}
           ${it.cat !== 'todo' ? `<p class="text-[11px] text-slate-400 mt-1.5">${esc(fmtShort(it.updatedAt || it.createdAt))}</p>` : ''}
         </div>
         <button data-act="menu" data-id="${it.id}" class="tap -mr-2 -mt-2 flex items-center justify-center rounded-xl text-slate-400" aria-label="More options"><i data-lucide="more-vertical" class="w-5 h-5"></i></button>
@@ -459,7 +479,7 @@
 
   // ---------- Views ----------
   let filter = 'all';
-  let qcat = 'personal';
+  let qcat = 'say';
 
   function renderDump() {
     const v = $('view-dump');
@@ -467,69 +487,247 @@
       <div class="p-4 space-y-4">
         <!-- Quick Capture -->
         <div class="bg-white rounded-3xl shadow-sm ring-1 ring-slate-200 p-3">
-          <div class="flex gap-1.5 mb-2" id="qcatRow"></div>
+          <div class="grid grid-cols-2 gap-1.5 mb-2" id="qcatRow"></div>
           <div class="relative">
-            <textarea id="qText" rows="2" class="w-full rounded-2xl bg-slate-50 border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none px-3 py-2.5 pr-12 text-[15px]" placeholder=""></textarea>
+            <textarea id="qText" rows="3" class="w-full rounded-2xl bg-slate-50 border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none px-3 py-2.5 pr-12 text-[15px]" placeholder=""></textarea>
             <button data-act="mic" data-target="qText" class="mic-btn tap absolute right-1 top-1 rounded-xl flex items-center justify-center text-slate-500 hover:text-indigo-600" aria-label="Voice dictation"><i data-lucide="mic" class="w-5 h-5"></i></button>
           </div>
           <div id="qText-listen" class="hidden mt-2 flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold">
             <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Listening…
             <button data-act="stopMic" class="tap ml-auto px-3 rounded-lg bg-red-600 text-white text-xs font-bold">Stop</button>
           </div>
-          <div id="qDueRow" class="hidden mt-2 flex items-center gap-2">
-            <i data-lucide="calendar-clock" class="w-4 h-4 text-indigo-600"></i>
-            <input id="qDue" type="datetime-local" class="flex-1 min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 text-sm outline-none focus:border-indigo-400" />
-          </div>
+          <div id="qPhotos" class="flex gap-2 flex-wrap"></div>
           <div class="flex items-center gap-2 mt-2">
-            <p class="text-[11px] text-slate-400 flex-1 leading-tight">Tip: use “—” to split title &amp; details.</p>
+            <button data-act="addPhoto" data-for="q" class="tap px-3 rounded-xl bg-slate-100 text-slate-600 text-sm font-semibold flex items-center gap-1.5" aria-label="Attach photo"><i data-lucide="camera" class="w-5 h-5"></i>Photo</button>
             <button data-act="openAdd" class="tap px-3 rounded-xl text-slate-500 text-sm font-semibold">More</button>
-            <button data-act="quickSave" class="tap px-5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center gap-1.5 shadow-sm shadow-indigo-300"><i data-lucide="save" class="w-4 h-4"></i>Save</button>
+            <span class="flex-1"></span>
+            <button data-act="quickSave" class="tap px-5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center gap-1.5 shadow-sm shadow-indigo-300"><i data-lucide="save" class="w-4 h-4"></i><span id="qSaveLabel">Save</span></button>
           </div>
         </div>
-
-        <!-- Stats breakdown -->
-        <div class="grid grid-cols-3 gap-2" id="statRow"></div>
-
-        <!-- Filters -->
-        <div class="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4" id="filterRow"></div>
-
-        <div id="dumpList" class="space-y-3"></div>
+        <div id="homeCards" class="space-y-5"></div>
       </div>`;
     setQcat(qcat);
+    renderPending('q');
     renderDumpList();
   }
 
   function setQcat(cat) {
-    qcat = cat;
+    qcat = CATS[cat] ? cat : 'say';
     $('qcatRow').innerHTML = Object.entries(CATS).map(([k, c]) => `
-      <button data-act="qcat" data-cat="${k}" class="tap flex-1 rounded-xl text-xs font-bold flex items-center justify-center gap-1 border transition-colors"
-        style="${k === cat ? `background:${c.color};color:#fff;border-color:${c.color}` : `background:#fff;color:${c.color};border-color:${c.soft}`}">
+      <button data-act="qcat" data-cat="${k}" class="tap rounded-xl text-xs font-bold flex items-center justify-center gap-1 border transition-colors"
+        style="${k === qcat ? `background:${c.color};color:#fff;border-color:${c.color}` : `background:#fff;color:${c.color};border-color:${c.soft}`}">
         <i data-lucide="${c.icon}" class="w-4 h-4"></i>${c.label}</button>`).join('');
-    $('qText').placeholder = CATS[cat].hint;
-    $('qDueRow').classList.toggle('hidden', cat !== 'todo');
-    if (cat === 'todo' && !$('qDue').value) $('qDue').value = toLocalInput(Date.now() + DAY);
+    $('qText').placeholder = CATS[qcat].hint;
+    $('qSaveLabel').textContent = qcat === 'todo' ? 'Next: when?' : 'Save';
     icons();
   }
 
+  // Most urgent To-Do: overdue first, then whatever is due soonest
+  function urgentTodo() {
+    return S.items.filter(i => i.cat === 'todo' && !i.done).sort((a, b) => a.dueAt - b.dueAt)[0] || null;
+  }
+  function urgencyLabel(it) {
+    const now = Date.now();
+    if (it.dueAt <= now) return ['Overdue — do it now', 'bg-red-100 text-red-700'];
+    if (dayKey(it.dueAt) === dayKey(now)) return ['Due today', 'bg-amber-100 text-amber-700'];
+    return ['Next up', 'bg-indigo-100 text-indigo-700'];
+  }
+
   function renderDumpList() {
-    if (!$('dumpList')) return;
+    if (!$('homeCards')) return;
     const c = updateCounters();
-    $('statRow').innerHTML = Object.entries(CATS).map(([k, cat]) => `
-      <button data-act="filter" data-f="${k}" class="tap rounded-2xl p-3 text-left ring-1 ${filter === k ? 'ring-2' : 'ring-slate-200'} bg-white" style="${filter === k ? `--tw-ring-color:${cat.color}` : ''}">
-        <div class="flex items-center justify-between"><i data-lucide="${cat.icon}" class="w-4 h-4" style="color:${cat.color}"></i><span class="text-xl font-extrabold" style="color:${cat.color}">${c[k]}</span></div>
-        <div class="text-[11px] font-semibold text-slate-500 mt-1">${cat.label}</div>
-      </button>`).join('');
-    const fl = [['all', 'All'], ['personal', 'Personal'], ['notes', 'Notes'], ['todo', 'To-Do'], ['done', 'Completed']];
-    $('filterRow').innerHTML = fl.map(([k, l]) => `<button data-act="filter" data-f="${k}" class="tap shrink-0 px-4 rounded-full text-sm font-semibold ${filter === k ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}">${l}</button>`).join('');
-    let items = S.items.slice();
-    if (filter === 'done') items = items.filter(i => i.cat === 'todo' && i.done);
-    else if (filter !== 'all') items = items.filter(i => i.cat === filter);
-    items.sort((a, b) => {
-      const ad = a.cat === 'todo' && a.done, bd = b.cat === 'todo' && b.done;
-      if (ad !== bd) return ad ? 1 : -1;
-      return (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt);
+    const says = S.items.filter(i => i.cat === 'say').sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+    const u = urgentTodo();
+    const lbl = u ? urgencyLabel(u) : null;
+    $('homeCards').innerHTML = `
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold flex items-center gap-1.5" style="color:#0D9488"><i data-lucide="message-square-text" class="w-4 h-4"></i>Latest · Say Anything</h2>
+          ${c.say > 1 ? `<button data-act="seeAllSay" class="tap px-2 text-xs font-semibold text-slate-500">See all (${c.say})</button>` : ''}
+        </div>
+        ${says[0] ? card(says[0]) : `<div class="rounded-2xl bg-white ring-1 ring-slate-200 p-4 text-sm text-slate-500">Nothing yet. Say anything above, or tap the mic and just talk.</div>`}
+      </section>
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-indigo-700 flex items-center gap-1.5"><i data-lucide="target" class="w-4 h-4"></i>Most urgent today</h2>
+          ${c.todo ? `<button data-tab="reminders" class="tap px-2 text-xs font-semibold text-slate-500">All To-Dos (${c.todo})</button>` : ''}
+        </div>
+        ${u ? `<div class="mb-2"><span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${lbl[1]}">${lbl[0]}</span></div>${card(u, { alert: u.dueAt <= Date.now() })}`
+          : `<div class="rounded-2xl bg-white ring-1 ring-slate-200 p-4 text-sm text-slate-500">🎉 Nothing to do right now. Add a To-Do and I'll remind you 5 times before it's due.</div>`}
+      </section>
+      <section class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-2xl bg-white ring-1 ring-slate-200 py-2.5"><div class="text-lg font-extrabold text-indigo-600">${S.xp}</div><div class="text-[11px] text-slate-500 font-semibold">XP · Lvl ${level()}</div></div>
+        <div class="rounded-2xl bg-white ring-1 ring-slate-200 py-2.5"><div class="text-lg font-extrabold text-orange-600">🔥 ${S.streak || 0}</div><div class="text-[11px] text-slate-500 font-semibold">Day streak</div></div>
+        <div class="rounded-2xl bg-white ring-1 ring-slate-200 py-2.5"><div class="text-lg font-extrabold text-emerald-600">${S.stats.done}</div><div class="text-[11px] text-slate-500 font-semibold">Tasks done</div></div>
+      </section>`;
+    icons();
+  }
+
+  // ---------- Photos (stored in IndexedDB so localStorage stays small) ----------
+  const PhotoDB = (() => {
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('mindvault-photos', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+    const tx = async (mode, fn) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction('photos', mode); const req = fn(t.objectStore('photos'));
+        t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
+      });
+    };
+    return { put: (id, blob) => tx('readwrite', s => s.put(blob, id)), get: id => tx('readonly', s => s.get(id)), del: id => tx('readwrite', s => s.delete(id)), clear: () => tx('readwrite', s => s.clear()) };
+  })();
+  const photoUrls = {};
+  async function photoUrl(id) {
+    if (photoUrls[id]) return photoUrls[id];
+    try { let b = await PhotoDB.get(id); if (!b) b = await downloadPhoto(id); if (!b) return null; return (photoUrls[id] = URL.createObjectURL(b)); } catch (e) { return null; }
+  }
+  function hydratePhotos() {
+    document.querySelectorAll('img[data-photo]:not([src])').forEach(async img => {
+      const u = await photoUrl(img.dataset.photo);
+      if (u) img.src = u; else img.replaceWith(Object.assign(document.createElement('span'), { className: 'w-16 h-16 rounded-xl bg-slate-100 text-[10px] text-slate-400 flex items-center justify-center', textContent: 'missing' }));
     });
-    $('dumpList').innerHTML = items.length ? items.map(i => card(i)).join('') : emptyState('Nothing here yet', 'Dump a thought above — or tap the mic and just talk.');
+  }
+  function compressImage(file, max = 1280, q = 0.75) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        cv.toBlob(b => b ? res(b) : rej(new Error('encode')), 'image/jpeg', q);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('decode')); };
+      img.src = url;
+    });
+  }
+  const pending = { q: [], m: [] };
+  let photoTarget = 'q';
+  const photoInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, className: 'hidden' });
+  document.body.appendChild(photoInput);
+  photoInput.addEventListener('change', async () => {
+    const files = [...photoInput.files]; photoInput.value = '';
+    for (const f of files.slice(0, 6)) {
+      try { const blob = await compressImage(f); const id = 'p_' + uid(); await PhotoDB.put(id, blob); pending[photoTarget].push(id); }
+      catch (e) { toast('Could not attach that photo.', 'warn'); }
+    }
+    renderPending(photoTarget);
+  });
+  function photoThumbs(ids, removable = '') {
+    return ids.map(id => `<span class="relative inline-block">
+      <img data-photo="${id}" data-act="viewPhoto" data-id="${id}" alt="Attached photo" class="w-16 h-16 rounded-xl object-cover bg-slate-100 ring-1 ring-slate-200 cursor-pointer">
+      ${removable ? `<button data-act="removePending" data-for="${removable}" data-id="${id}" class="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs" aria-label="Remove photo">✕</button>` : ''}
+    </span>`).join('');
+  }
+  function renderPending(which) {
+    const host = $(which === 'q' ? 'qPhotos' : 'mPhotos'); if (!host) return;
+    host.innerHTML = photoThumbs(pending[which], which);
+    host.classList.toggle('mt-3', pending[which].length > 0);
+    hydratePhotos();
+  }
+  function viewPhoto(id) {
+    openModal(`${modalHead('Photo', 'image')}<div class="px-4 pb-5"><img data-photo="${id}" alt="Photo" class="w-full rounded-2xl bg-slate-100"></div>`);
+    hydratePhotos();
+  }
+  function deletePhotos(ids) { (ids || []).forEach(id => { PhotoDB.del(id).catch(() => {}); markPhotoDeleted(id); if (photoUrls[id]) { URL.revokeObjectURL(photoUrls[id]); delete photoUrls[id]; } }); }
+
+  // ---------- "When should this be done?" ----------
+  let whenDraft = null;
+  function askWhen(draft) {
+    whenDraft = draft;
+    const now = Date.now();
+    const today6 = new Date(); today6.setHours(18, 0, 0, 0);
+    const tom9 = new Date(); tom9.setDate(tom9.getDate() + 1); tom9.setHours(9, 0, 0, 0);
+    const opts = [today6.getTime() > now + 30 * 60e3 ? ['Today 6 PM', today6.getTime()] : ['In 3 hours', now + 3 * 36e5], ['Tomorrow 9 AM', tom9.getTime()], ['In 3 days', now + 3 * DAY], ['Next week', now + 7 * DAY]];
+    const def = draft.dueAt || tom9.getTime();
+    openModal(`${modalHead('When should this be done?', 'calendar-clock')}
+      <div class="px-5 pb-5 space-y-3">
+        <p class="text-sm text-slate-600"><b>${esc(draft.title)}</b></p>
+        <div class="grid grid-cols-2 gap-2">${opts.map(([l, ts]) => `<button data-act="whenPick" data-ts="${ts}" class="tap rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">${l}</button>`).join('')}</div>
+        <input id="whenDue" type="datetime-local" value="${toLocalInput(def)}" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 outline-none focus:border-indigo-400" />
+        <div id="whenPreview" class="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-800"></div>
+        <button data-act="whenSave" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center gap-2"><i data-lucide="alarm-clock" class="w-5 h-5"></i>Set my 5 reminders</button>
+      </div>`);
+    $('whenDue').addEventListener('input', () => schedulePreview('whenDue', 'whenPreview'));
+    schedulePreview('whenDue', 'whenPreview');
+  }
+  function schedulePreview(inputId, outId, start = Date.now()) {
+    const due = fromLocalInput($(inputId).value), p = $(outId); if (!p) return;
+    if (!due || isNaN(due) || due <= Date.now()) { p.innerHTML = 'Pick a future date & time to see your 5 auto-spaced reminders.'; return; }
+    const cps = checkpoints({ createdAt: start, dueAt: due });
+    p.innerHTML = `<div class="font-bold mb-1">5 reminders will ring at:</div>` +
+      cps.map((c, i) => `<div class="flex justify-between"><span>${i + 1}.</span><span>${esc(fmt(c.at))}</span></div>`).join('') +
+      `<div class="mt-1 opacity-70">+ an alarm at the due time, then daily follow-ups for 3 days if not done.</div>`;
+  }
+  function whenSave() {
+    const due = fromLocalInput($('whenDue').value);
+    if (!due || isNaN(due) || due <= Date.now()) { toast('Pick a future date & time.', 'warn'); return; }
+    const d = whenDraft; whenDraft = null;
+    createItem({ ...d, cat: 'todo', dueAt: due });
+    if (d.fromQuick) { $('qText') && ($('qText').value = ''); pending.q = []; renderPending('q'); }
+    closeModal(); refreshLive();
+  }
+
+  // ---------- Calendar ----------
+  let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); })();
+  let calSel = dayKey(Date.now());
+  function renderCalendar() {
+    const v = $('view-calendar'); updateCounters();
+    const m = new Date(calMonth), y = m.getFullYear(), mo = m.getMonth();
+    const first = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate();
+    const todos = S.items.filter(i => i.cat === 'todo');
+    const byDay = {};
+    todos.forEach(t => { (byDay[dayKey(t.dueAt)] = byDay[dayKey(t.dueAt)] || []).push(t); });
+    const alarmDays = {};
+    todos.filter(t => !t.done).forEach(t => allReminders(t).forEach(r => { if (alarmOn(t, r.key)) alarmDays[dayKey(r.at)] = (alarmDays[dayKey(r.at)] || 0) + 1; }));
+    const wk = [...Array(7)].map((_, i) => new Date(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'narrow' }));
+    const today = dayKey(Date.now()), now = Date.now();
+    let cells = '';
+    for (let i = 0; i < first; i++) cells += '<div></div>';
+    for (let d = 1; d <= days; d++) {
+      const k = `${y}-${mo + 1}-${d}`, list = byDay[k] || [];
+      const dots = list.slice(0, 3).map(t => `<span class="w-1.5 h-1.5 rounded-full ${t.done ? 'bg-emerald-500' : t.dueAt <= now ? 'bg-red-500' : 'bg-indigo-600'}"></span>`).join('');
+      const sel = k === calSel, isToday = k === today;
+      cells += `<button data-act="calDay" data-day="${k}" class="tap relative rounded-xl flex flex-col items-center justify-center gap-0.5 h-12 ${sel ? 'bg-indigo-600 text-white' : isToday ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-slate-700'}">
+        <span class="text-sm ${isToday && !sel ? 'underline underline-offset-4' : ''}">${d}</span>
+        <span class="flex gap-0.5 h-1.5">${sel ? list.slice(0, 3).map(() => '<span class="w-1.5 h-1.5 rounded-full bg-white"></span>').join('') : dots}</span>
+        ${alarmDays[k] && !list.length ? `<span class="absolute top-1 right-1.5 w-1 h-1 rounded-full ${sel ? 'bg-white' : 'bg-amber-400'}"></span>` : ''}
+      </button>`;
+    }
+    const [sy, sm, sd] = calSel.split('-').map(Number);
+    const selDate = new Date(sy, sm - 1, sd);
+    const selList = (byDay[calSel] || []).sort((a, b) => a.dueAt - b.dueAt);
+    const selAlarms = todos.filter(t => !t.done).flatMap(t => allReminders(t).filter(r => dayKey(r.at) === calSel && alarmOn(t, r.key)).map(r => ({ ...r, t }))).sort((a, b) => a.at - b.at);
+    v.innerHTML = `<div class="p-4 space-y-4">
+      <div class="bg-white rounded-3xl ring-1 ring-slate-200 p-3">
+        <div class="flex items-center justify-between mb-2">
+          <button data-act="calPrev" class="tap flex items-center justify-center rounded-xl" aria-label="Previous month"><i data-lucide="chevron-left" class="w-5 h-5"></i></button>
+          <button data-act="calToday" class="tap px-3 font-bold">${m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</button>
+          <button data-act="calNext" class="tap flex items-center justify-center rounded-xl" aria-label="Next month"><i data-lucide="chevron-right" class="w-5 h-5"></i></button>
+        </div>
+        <div class="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400 mb-1">${wk.map(w => `<div>${w}</div>`).join('')}</div>
+        <div class="grid grid-cols-7 gap-1">${cells}</div>
+        <div class="flex gap-3 justify-center text-[10px] text-slate-500 mt-2">
+          <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>Due</span>
+          <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>Overdue</span>
+          <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Done</span>
+          <span class="flex items-center gap-1"><span class="w-1 h-1 rounded-full bg-amber-400"></span>Reminder</span>
+        </div>
+      </div>
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-700">${selDate.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h2>
+        <button data-act="calAdd" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold flex items-center gap-1"><i data-lucide="plus" class="w-4 h-4"></i>To-Do this day</button>
+      </div>
+      <div class="space-y-3">${selList.length ? selList.map(t => card(t)).join('') : `<div class="rounded-2xl bg-white ring-1 ring-slate-200 p-4 text-sm text-slate-500">No To-Dos due this day.</div>`}</div>
+      ${selAlarms.length ? `<div class="rounded-2xl bg-amber-50 ring-1 ring-amber-200 px-4 py-3">
+        <div class="text-[11px] font-bold text-amber-700 uppercase tracking-wide mb-1">Alarms ringing this day</div>
+        ${selAlarms.map(a => `<div class="flex justify-between text-[13px] py-0.5"><span class="truncate pr-2">${esc(a.t.title)} · <span class="text-slate-500">${esc(a.label)}</span></span><span class="font-semibold shrink-0">${new Date(a.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span></div>`).join('')}
+      </div>` : ''}
+    </div>`;
     icons();
   }
 
@@ -555,7 +753,7 @@
         <div class="flex items-center gap-2 text-indigo-200 text-xs font-semibold uppercase tracking-wide"><i data-lucide="alarm-clock" class="w-4 h-4"></i>Next alarm</div>
         ${next ? `<p class="text-lg font-bold mt-1 leading-snug">${esc(next.it.title)}</p>
           <p class="text-sm text-indigo-100">${esc(next.label)} · ${esc(fmt(next.at))} <span class="opacity-75">(${esc(rel(next.at))})</span></p>`
-        : `<p class="text-lg font-bold mt-1">No alarms scheduled</p><p class="text-sm text-indigo-100">Add a To-Do with a due date to get 5 smart reminders.</p>`}
+        : `<p class="text-lg font-bold mt-1">No alarms scheduled</p><p class="text-sm text-indigo-100">Add a To-Do and pick when it should be done to get 5 smart reminders.</p>`}
         <div class="flex gap-2 mt-3">
           <button data-act="testChime" class="tap px-3 rounded-xl bg-white/15 text-sm font-semibold flex items-center gap-1.5"><i data-lucide="volume-2" class="w-4 h-4"></i>Test chime</button>
           <button data-act="enableNotif" class="tap px-3 rounded-xl bg-white/15 text-sm font-semibold flex items-center gap-1.5"><i data-lucide="bell" class="w-4 h-4"></i>${('Notification' in window && Notification.permission === 'granted') ? 'Notifications on' : 'Enable notifications'}</button>
@@ -613,7 +811,7 @@
     v.innerHTML = `<div class="p-4 space-y-3">
       <div class="relative">
         <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-        <input id="searchInput" type="search" value="${esc(searchQ)}" placeholder="Search wallet, gift, bill…" class="w-full min-h-[48px] rounded-2xl bg-white ring-1 ring-slate-200 focus:ring-2 focus:ring-indigo-400 outline-none pl-10 pr-12 text-[15px]" />
+        <input id="searchInput" type="search" value="${esc(searchQ)}" placeholder="Search everything you said…" class="w-full min-h-[48px] rounded-2xl bg-white ring-1 ring-slate-200 focus:ring-2 focus:ring-indigo-400 outline-none pl-10 pr-12 text-[15px]" />
         <button data-act="mic" data-target="searchInput" class="mic-btn tap absolute right-1 top-1/2 -translate-y-1/2 rounded-xl flex items-center justify-center text-slate-500" aria-label="Voice search"><i data-lucide="mic" class="w-5 h-5"></i></button>
       </div>
       <div id="searchInput-listen" class="hidden flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold">
@@ -628,7 +826,7 @@
   }
   function renderSearchResults() {
     if (!$('searchResults')) return;
-    $('searchCats').innerHTML = [['all', 'All'], ['personal', 'Personal'], ['notes', 'Notes'], ['todo', 'To-Do']].map(([k, l]) =>
+    $('searchCats').innerHTML = [['all', 'All'], ['say', 'Say Anything'], ['todo', 'To-Do']].map(([k, l]) =>
       `<button data-act="searchCat" data-cat="${k}" class="tap shrink-0 px-4 rounded-full text-sm font-semibold ${searchCat === k ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}">${l}</button>`).join('');
     const q = searchQ.trim().toLowerCase();
     let res = S.items.filter(i => searchCat === 'all' || i.cat === searchCat);
@@ -671,9 +869,16 @@
       </div>
 
       <div class="rounded-3xl bg-white ring-1 ring-slate-200 divide-y divide-slate-100 overflow-hidden">
+        ${user ? settingRow('cloud', esc(user.email), syncError ? '⚠️ Sync problem — tap Sync' : lastSyncAt ? 'Synced ' + rel(lastSyncAt) : 'Syncing…', `<button data-act="syncNow" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">Sync</button>`)
+          + settingRow('log-out', 'Sign out', 'Removes your data from this device only', `<button data-act="signOut" class="tap px-3 rounded-xl bg-slate-100 text-slate-700 text-sm font-semibold">Sign out</button>`)
+          : settingRow('cloud-off', 'Not signed in', 'Sign in to back up & sync across devices', `<button data-act="showAuth" class="tap px-3 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Sign in</button>`)}
+      </div>
+
+      <div class="rounded-3xl bg-white ring-1 ring-slate-200 divide-y divide-slate-100 overflow-hidden">
         ${settingRow('gem', 'Remove Ads (Pro)', 'Hide the ad banner above the navigation', `<button data-act="toggleAds" class="tap flex items-center justify-end" aria-label="Remove ads"><span class="switch ${S.settings.removeAds ? 'on' : ''}"></span></button>`)}
         ${settingRow('volume-2', 'Alarm sound', 'Play a chime when reminders fire', `<button data-act="toggleSound" class="tap flex items-center justify-end" aria-label="Alarm sound"><span class="switch ${S.settings.sound ? 'on' : ''}"></span></button>`)}
         ${settingRow('bell-ring', 'Test alarm chime', 'Web Audio API chime', `<button data-act="testChime" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">Ring</button>`)}
+        ${settingRow('bell-ring', 'Alarms when app is closed', pushOn ? 'On ✓ — pushed from your account' : (isIOS() && !isStandalone()) ? 'iPhone: add to Home Screen first' : 'Push notifications for every reminder', `<button data-act="${pushOn ? 'pushOff' : 'pushOn'}" class="tap flex items-center justify-end" aria-label="Push alarms"><span class="switch ${pushOn ? 'on' : ''}"></span></button>`)}
         ${settingRow('bell', 'Notifications', 'System alerts while the app is open', `<button data-act="enableNotif" class="tap px-3 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-semibold">${('Notification' in window && Notification.permission === 'granted') ? 'On ✓' : 'Enable'}</button>`)}
       </div>
 
@@ -685,7 +890,7 @@
         ${settingRow('trash-2', 'Reset all data', 'Erase items, XP and badges', `<button data-act="reset" class="tap px-3 rounded-xl bg-red-50 text-red-600 text-sm font-semibold">Reset</button>`)}
       </div>
 
-      <p class="text-center text-[11px] text-slate-400 pt-2">MindVault v1.0 · Your data stays on this device.</p>
+      <p class="text-center text-[11px] text-slate-400 pt-2">MindVault v2.0 · ${user ? 'Synced securely to your account.' : 'Your data stays on this device.'}</p>
     </div>`;
     $('importFile').addEventListener('change', importData);
     icons();
@@ -710,7 +915,7 @@
       b.classList.toggle('text-indigo-600', on); b.classList.toggle('text-slate-400', !on);
     });
     $('fab').classList.toggle('hidden', tab === 'settings');
-    ({ dump: renderDump, reminders: renderReminders, search: renderSearch, settings: renderSettings })[tab]();
+    ({ dump: renderDump, reminders: renderReminders, calendar: renderCalendar, search: renderSearch, settings: renderSettings })[tab]();
     $('main').scrollTop = 0;
     updateCounters();
   }
@@ -720,6 +925,7 @@
     if (S.tab === 'dump') renderDumpList();
     else if (S.tab === 'reminders') renderReminders();
     else if (S.tab === 'search') renderSearchResults();
+    else if (S.tab === 'calendar') renderCalendar();
   }
 
   // ---------- Item CRUD ----------
@@ -730,31 +936,26 @@
     if (t.length > 60) { const cut = t.slice(0, 60); const sp = cut.lastIndexOf(' '); const title = (sp > 20 ? cut.slice(0, sp) : cut) + '…'; return { title, body: t }; }
     return { title: t, body: '' };
   }
-  function createItem({ cat, title, body, dueAt }) {
+  function createItem({ cat, title, body, dueAt, photos }) {
     const now = Date.now();
-    const it = { id: uid(), cat, title, body, createdAt: now, updatedAt: now };
+    const it = { id: uid(), cat, title, body, photos: photos || [], createdAt: now, updatedAt: now };
     if (cat === 'todo') Object.assign(it, { scheduleStart: now, dueAt, done: false, alarms: {}, fired: {} });
     S.items.unshift(it);
     S.stats.dumps++;
-    addXP(5, cat === 'todo' ? 'Task saved with 5 reminders' : 'Brain dump saved');
+    addXP(5, cat === 'todo' ? 'To-Do saved with 5 reminders' : 'Saved');
     // Mark any checkpoints already in the past as fired (e.g. due very soon)
     save(); tick(true);
     return it;
   }
   function quickSave() {
     const text = $('qText').value.trim();
-    if (!text) { toast('Type or speak something first 🙂', 'warn'); $('qText').focus(); return; }
-    const { title, body } = parseQuick(text);
-    let dueAt;
-    if (qcat === 'todo') {
-      dueAt = fromLocalInput($('qDue').value);
-      if (!dueAt || isNaN(dueAt)) { toast('Pick a due date & time for this To-Do.', 'warn'); return; }
-      if (dueAt <= Date.now()) { toast('Due date must be in the future.', 'warn'); return; }
-    }
+    if (!text && !pending.q.length) { toast('Type, speak or add a photo first 🙂', 'warn'); $('qText').focus(); return; }
+    const { title, body } = text ? parseQuick(text) : { title: 'Photo', body: '' };
     stopDictation();
-    createItem({ cat: qcat, title, body, dueAt });
-    $('qText').value = ''; if (qcat === 'todo') $('qDue').value = toLocalInput(Date.now() + DAY);
-    filter = 'all'; renderDumpList();
+    if (qcat === 'todo') { askWhen({ title, body, photos: pending.q.slice(), fromQuick: true }); return; }
+    createItem({ cat: qcat, title, body, photos: pending.q.slice() });
+    $('qText').value = ''; pending.q = []; renderPending('q');
+    renderDumpList();
   }
   const getItem = id => S.items.find(i => i.id === id);
 
@@ -791,13 +992,14 @@
       <button data-act="closeModal" class="tap flex items-center justify-center rounded-xl text-slate-500" aria-label="Close"><i data-lucide="x" class="w-6 h-6"></i></button></div>`;
 
   let editCat = 'todo', editingId = null;
-  function openAdd(id = null) {
+  function openAdd(id = null, presetDue = null) {
     editingId = id;
     const it = id ? getItem(id) : null;
-    editCat = it ? it.cat : (S.tab === 'dump' ? qcat : 'personal');
+    editCat = it ? it.cat : (S.tab === 'dump' ? qcat : (S.tab === 'reminders' || S.tab === 'calendar') ? 'todo' : 'say');
+    pending.m = it ? (it.photos || []).slice() : [];
     openModal(`${modalHead(it ? 'Edit item' : 'Add to MindVault', it ? 'pencil' : 'plus-circle')}
       <div class="px-5 pb-5 space-y-3">
-        <div class="grid grid-cols-3 gap-2" id="mCatRow"></div>
+        <div class="grid grid-cols-2 gap-2" id="mCatRow"></div>
         <label class="block">
           <span class="text-xs font-semibold text-slate-500">Title</span>
           <div class="relative mt-1">
@@ -814,14 +1016,19 @@
           </div>
         </label>
         <div id="mBody-listen" class="hidden flex items-center gap-2 rounded-xl bg-red-50 text-red-600 px-3 py-1.5 text-sm font-semibold"><span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Listening…<button data-act="stopMic" class="tap ml-auto px-3 rounded-lg bg-red-600 text-white text-xs font-bold">Stop</button></div>
+        <div>
+          <button data-act="addPhoto" data-for="m" class="tap px-3 rounded-xl bg-slate-100 text-slate-600 text-sm font-semibold inline-flex items-center gap-1.5"><i data-lucide="camera" class="w-5 h-5"></i>Attach photo</button>
+          <div id="mPhotos" class="flex gap-2 flex-wrap"></div>
+        </div>
         <div id="mDueWrap" class="hidden">
-          <span class="text-xs font-semibold text-slate-500">Due date &amp; time</span>
-          <input id="mDue" type="datetime-local" value="${it && it.dueAt ? toLocalInput(it.dueAt) : toLocalInput(Date.now() + DAY)}" class="mt-1 w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-400 outline-none px-3 text-[15px]" />
+          <span class="text-xs font-semibold text-slate-500">When should this be done?</span>
+          <input id="mDue" type="datetime-local" value="${it && it.dueAt ? toLocalInput(it.dueAt) : toLocalInput(presetDue || Date.now() + DAY)}" class="mt-1 w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 focus:border-indigo-400 outline-none px-3 text-[15px]" />
           <div id="mPreview" class="mt-2 rounded-xl bg-indigo-50 p-3 text-xs text-indigo-800"></div>
         </div>
         <button data-act="saveModal" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold flex items-center justify-center gap-2 shadow-md shadow-indigo-200"><i data-lucide="save" class="w-5 h-5"></i>${it ? 'Save changes' : 'Save (+5 XP)'}</button>
       </div>`);
     setEditCat(editCat);
+    renderPending('m');
     $('mDue').addEventListener('input', previewSchedule);
     setTimeout(() => !it && $('mTitle').focus(), 250);
   }
@@ -831,7 +1038,7 @@
       <button data-act="mcat" data-cat="${k}" class="tap rounded-xl py-2 text-xs font-bold flex flex-col items-center gap-1 border-2" style="${k === cat ? `background:${c.color};color:#fff;border-color:${c.color}` : `color:${c.color};border-color:${c.soft}`}">
         <i data-lucide="${c.icon}" class="w-5 h-5"></i>${c.label}</button>`).join('');
     $('mDueWrap').classList.toggle('hidden', cat !== 'todo');
-    $('mTitle').placeholder = cat === 'personal' ? 'e.g. Green wallet' : cat === 'notes' ? 'e.g. Gift ideas for Mom' : 'e.g. Pay electricity bill';
+    $('mTitle').placeholder = cat === 'say' ? 'e.g. Green wallet' : 'e.g. Pay electricity bill';
     previewSchedule(); icons();
   }
   function previewSchedule() {
@@ -847,23 +1054,25 @@
   }
   function saveModal() {
     const title = $('mTitle').value.trim(), body = $('mBody').value.trim();
-    if (!title && !body) { toast('Add a title or some details.', 'warn'); return; }
+    if (!title && !body && !pending.m.length) { toast('Add a title, details or a photo.', 'warn'); return; }
     let dueAt;
     if (editCat === 'todo') {
       dueAt = fromLocalInput($('mDue').value);
       if (!dueAt || isNaN(dueAt)) { toast('Pick a due date & time.', 'warn'); return; }
     }
-    const finalTitle = title || parseQuick(body).title;
+    const finalTitle = title || (body ? parseQuick(body).title : 'Photo');
+    const photos = pending.m.slice();
     if (editingId) {
       const it = getItem(editingId);
       const dueChanged = editCat === 'todo' && (it.cat !== 'todo' || it.dueAt !== dueAt);
       if (dueChanged && dueAt <= Date.now()) { toast('Due date must be in the future.', 'warn'); return; }
-      Object.assign(it, { cat: editCat, title: finalTitle, body: title ? body : (parseQuick(body).body || body), updatedAt: Date.now() });
+      deletePhotos((it.photos || []).filter(x => !photos.includes(x)));
+      Object.assign(it, { cat: editCat, title: finalTitle, body: title ? body : (parseQuick(body).body || body), photos, updatedAt: Date.now() });
       if (editCat === 'todo' && dueChanged) Object.assign(it, { dueAt, scheduleStart: Date.now(), done: false, fired: {}, alarms: it.alarms || {} });
       save(); tick(true); toast('Saved ✓', 'ok');
     } else {
       if (editCat === 'todo' && dueAt <= Date.now()) { toast('Due date must be in the future.', 'warn'); return; }
-      createItem({ cat: editCat, title: finalTitle, body: title ? body : parseQuick(body).body, dueAt });
+      createItem({ cat: editCat, title: finalTitle, body: title ? body : (body ? parseQuick(body).body : ''), dueAt, photos });
     }
     closeModal(); refreshLive();
   }
@@ -1078,6 +1287,251 @@
 
   function applyAds() { document.body.classList.toggle('no-ads', !!S.settings.removeAds); }
 
+  // ---------- Accounts & cloud sync (Supabase) ----------
+  // The publishable key is safe to ship in the browser: Row Level Security limits every user to their own rows and photos.
+  const SB_URL = 'https://ruzjwnacqewwupohlhmq.supabase.co';
+  const SB_KEY = 'sb_publishable_rPW5sFIsVbE5cbed4PGh2g_H9tvB_LD';
+  const sb = (window.supabase && window.supabase.createClient) ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
+  let user = null, syncTimer = null, syncing = false, lastSyncAt = 0, syncError = '';
+  const SYNC_KEY = 'mindvault.sync';
+  let sync = (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) { return {}; } })();
+  function normSync() { sync.hashes = sync.hashes || {}; sync.uploaded = sync.uploaded || {}; sync.deleted = sync.deleted || {}; sync.deletedPhotos = sync.deletedPhotos || {}; }
+  normSync();
+  const saveSync = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {} };
+  const itemHash = it => { const { updatedAt, ...rest } = it; return JSON.stringify(rest); };
+  function markDeleted(id) { sync.deleted[id] = Date.now(); saveSync(); }
+  function markPhotoDeleted(id) { if (sync.uploaded[id]) { sync.deletedPhotos[id] = 1; delete sync.uploaded[id]; saveSync(); } }
+  // Bump updatedAt whenever an item changes locally, so the newest edit wins across devices
+  const seen = {};
+  function stampChanges() {
+    const now = Date.now();
+    S.items.forEach(it => { const h = itemHash(it); if (seen[it.id] !== undefined && seen[it.id] !== h) it.updatedAt = Math.max(now, (it.updatedAt || 0) + 1); seen[it.id] = h; });
+  }
+  function scheduleSync(ms = 1500) { if (!user) return; clearTimeout(syncTimer); syncTimer = setTimeout(fullSync, ms); }
+  const photoPath = id => `${user.id}/${id}.jpg`;
+
+  async function pull() {
+    const { data, error } = await sb.from('items').select('id,data,deleted,updated_at');
+    if (error) throw error;
+    let changed = false;
+    data.forEach(row => {
+      const idx = S.items.findIndex(i => i.id === row.id), local = S.items[idx];
+      if (row.deleted) {
+        if (local && (local.updatedAt || 0) <= row.updated_at) { S.items.splice(idx, 1); (local.photos || []).forEach(p => { PhotoDB.del(p).catch(() => {}); }); changed = true; }
+        sync.hashes[row.id] = '__deleted'; return;
+      }
+      if (sync.deleted[row.id]) return; // deleted here, not pushed yet
+      if (!local) { S.items.push(row.data); changed = true; }
+      else if (row.updated_at > (local.updatedAt || 0)) { S.items[idx] = row.data; changed = true; }
+      else return;
+      sync.hashes[row.id] = itemHash(row.data); seen[row.id] = itemHash(row.data);
+    });
+    const { data: prof } = await sb.from('profiles').select('data').maybeSingle();
+    if (prof && prof.data) {
+      const r = prof.data;
+      const before = JSON.stringify([S.xp, S.stats, S.badges, S.streak]);
+      S.xp = Math.max(S.xp || 0, r.xp || 0);
+      S.stats = { dumps: Math.max(S.stats.dumps || 0, (r.stats || {}).dumps || 0), done: Math.max(S.stats.done || 0, (r.stats || {}).done || 0) };
+      S.badges = [...new Set([...(S.badges || []), ...(r.badges || [])])];
+      const day = k => k ? new Date(...k.split('-').map((n, i) => i === 1 ? n - 1 : +n)).getTime() : 0;
+      if (day(r.lastActiveDay) > day(S.lastActiveDay) || (r.lastActiveDay === S.lastActiveDay && (r.streak || 0) > (S.streak || 0))) { S.streak = r.streak; S.lastActiveDay = r.lastActiveDay; }
+      if (JSON.stringify([S.xp, S.stats, S.badges, S.streak]) !== before) changed = true;
+    }
+    S.items.sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+    return changed;
+  }
+
+  async function push() {
+    const rows = S.items.filter(it => itemHash(it) !== sync.hashes[it.id]).map(it => ({ user_id: user.id, id: it.id, data: it, deleted: false, updated_at: it.updatedAt || it.createdAt }));
+    const dels = Object.entries(sync.deleted).map(([id, ts]) => ({ user_id: user.id, id, data: {}, deleted: true, updated_at: ts }));
+    // Upload photos first so other devices can fetch them
+    for (const it of S.items) for (const pid of (it.photos || [])) {
+      if (sync.uploaded[pid]) continue;
+      const blob = await PhotoDB.get(pid).catch(() => null); if (!blob) continue;
+      const { error } = await sb.storage.from('photos').upload(photoPath(pid), blob, { upsert: true, contentType: 'image/jpeg' });
+      if (!error) sync.uploaded[pid] = 1;
+    }
+    const gone = Object.keys(sync.deletedPhotos);
+    if (gone.length) { const { error } = await sb.storage.from('photos').remove(gone.map(photoPath)); if (!error) sync.deletedPhotos = {}; }
+    if (rows.length || dels.length) {
+      const { error } = await sb.from('items').upsert([...rows, ...dels], { onConflict: 'user_id,id' });
+      if (error) throw error;
+      rows.forEach(r => sync.hashes[r.id] = itemHash(r.data));
+      dels.forEach(d => { sync.hashes[d.id] = '__deleted'; delete sync.deleted[d.id]; });
+    }
+    const pdata = { xp: S.xp, streak: S.streak, lastActiveDay: S.lastActiveDay, stats: S.stats, badges: S.badges };
+    const ph = JSON.stringify(pdata);
+    if (ph !== sync.profileHash) {
+      const { error } = await sb.from('profiles').upsert({ user_id: user.id, data: pdata, updated_at: Date.now() }, { onConflict: 'user_id' });
+      if (!error) sync.profileHash = ph;
+    }
+    saveSync();
+  }
+
+  async function fullSync() {
+    if (!user || syncing || !navigator.onLine) return;
+    syncing = true; syncError = '';
+    try {
+      const changed = await pull();
+      if (changed) { saveLocal(); tick(true); }
+      await push();
+      lastSyncAt = Date.now();
+      if (changed) refreshLive();
+    } catch (e) { syncError = e.message || String(e); console.warn('Sync failed', e); }
+    finally { syncing = false; updateSyncBadge(); if (S.tab === 'settings' && $('modalHost').classList.contains('hidden')) renderSettings(); }
+  }
+  function updateSyncBadge() {
+    const el = $('syncDot'); if (!el) return;
+    el.classList.toggle('hidden', !user);
+    el.style.background = syncError ? '#ef4444' : '#22c55e';
+    el.title = syncError ? 'Sync problem: ' + syncError : 'Synced';
+  }
+
+  async function downloadPhoto(id) {
+    if (!user) return null;
+    const { data, error } = await sb.storage.from('photos').download(photoPath(id));
+    if (error || !data) return null;
+    await PhotoDB.put(id, data).catch(() => {}); sync.uploaded[id] = 1; saveSync();
+    return data;
+  }
+
+  // ----- Auth screen -----
+  let authMode = 'signin';
+  function showAuth(mode = 'signin', msg = '') {
+    authMode = mode;
+    const signup = mode === 'signup', reset = mode === 'reset';
+    $('authScreen').classList.remove('hidden');
+    $('authBody').innerHTML = `
+      <div class="flex rounded-2xl bg-white/15 p-1 mb-4 ${reset ? 'hidden' : ''}">
+        <button data-act="authMode" data-mode="signin" class="tap flex-1 rounded-xl text-sm font-bold ${!signup ? 'bg-white text-indigo-700' : 'text-white'}">Sign in</button>
+        <button data-act="authMode" data-mode="signup" class="tap flex-1 rounded-xl text-sm font-bold ${signup ? 'bg-white text-indigo-700' : 'text-white'}">Create account</button>
+      </div>
+      ${reset ? '<p class="text-sm text-indigo-100 mb-3">Enter your email and we\'ll send you a link to set a new password.</p>' : ''}
+      <form id="authForm" class="space-y-3" novalidate>
+        <input id="authEmail" type="email" autocomplete="email" inputmode="email" placeholder="Email" class="w-full min-h-[50px] rounded-2xl px-4 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />
+        ${reset ? '' : `<input id="authPass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="Password${signup ? ' (at least 6 characters)' : ''}" class="w-full min-h-[50px] rounded-2xl px-4 bg-white text-slate-900 placeholder:text-slate-400 text-[16px] outline-none focus:ring-4 focus:ring-white/30" />`}
+        <div id="authMsg" class="text-sm min-h-[20px] ${msg ? '' : 'hidden'} rounded-xl bg-white/15 px-3 py-2">${esc(msg)}</div>
+        <button id="authSubmit" type="submit" class="tap w-full min-h-[52px] rounded-2xl bg-white text-indigo-700 font-extrabold">${reset ? 'Send reset link' : signup ? 'Create account' : 'Sign in'}</button>
+      </form>
+      <div class="flex justify-between mt-4 text-sm">
+        ${reset ? '<button data-act="authMode" data-mode="signin" class="tap text-indigo-100 underline underline-offset-2">Back to sign in</button>' : '<button data-act="authMode" data-mode="reset" class="tap text-indigo-100 underline underline-offset-2">Forgot password?</button>'}
+        <button data-act="authSkip" class="tap text-indigo-100 underline underline-offset-2">Use without account</button>
+      </div>`;
+    $('authForm').addEventListener('submit', e => { e.preventDefault(); submitAuth(); });
+    icons();
+  }
+  function authMsg(t) { const m = $('authMsg'); if (m) { m.textContent = t; m.classList.toggle('hidden', !t); } }
+  async function submitAuth() {
+    if (!sb) { authMsg('Can’t reach the sign-in service. Check your internet and reload.'); return; }
+    const email = $('authEmail').value.trim(), pass = $('authPass') ? $('authPass').value : '';
+    if (!/^\S+@\S+\.\S+$/.test(email)) { authMsg('Enter a valid email.'); return; }
+    const btn = $('authSubmit'); btn.disabled = true; btn.style.opacity = .6;
+    try {
+      if (authMode === 'reset') {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+        if (error) throw error; authMsg('Check your email for the reset link.'); return;
+      }
+      if (pass.length < 6) { authMsg('Password needs at least 6 characters.'); return; }
+      if (authMode === 'signup') {
+        const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: appUrl() } });
+        if (error) throw error;
+        if (!data.session) authMsg('Almost done! Open the confirmation email we sent, then come back and sign in.');
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password: pass });
+        if (error) throw error;
+      }
+    } catch (e) {
+      const m = (e.message || '').toLowerCase();
+      authMsg(m.includes('invalid login') ? 'Wrong email or password.' : m.includes('not confirmed') ? 'Please confirm your email first (check your inbox).' : m.includes('already registered') ? 'That email already has an account. Sign in instead.' : (e.message || 'Something went wrong.'));
+    } finally { btn.disabled = false; btn.style.opacity = 1; }
+  }
+  function hideAuth() { $('authScreen').classList.add('hidden'); }
+
+  async function onSignedIn(u, announce = true) {
+    const switching = sync.uid && sync.uid !== u.id;
+    user = u;
+    if (switching) { // this device held another account's data: start clean for this one
+      S = Object.assign(defaultState(), { items: [], settings: Object.assign(defaultState().settings, { removeAds: S.settings.removeAds, sound: S.settings.sound }) });
+      await PhotoDB.clear().catch(() => {});
+      sync = {}; normSync(); saveLocal();
+    }
+    sync.uid = u.id; saveSync();
+    S.settings.skipAuth = false; saveLocal();
+    hideAuth();
+    S.items.forEach(it => seen[it.id] = itemHash(it));
+    await fullSync();
+    setTab(S.tab);
+    if (announce) toast(`Signed in as ${u.email} · synced ☁️`, 'ok');
+    refreshPushState();
+  }
+  async function signOut() {
+    if (!confirm('Sign out? Your notes stay safe in your account and will be removed from this device.')) return;
+    await fullSync();
+    await disablePush().catch(() => {});
+    await sb.auth.signOut().catch(() => {});
+    user = null;
+    S = Object.assign(defaultState(), { items: [] });
+    sync = {}; normSync(); saveSync(); saveLocal();
+    await PhotoDB.clear().catch(() => {});
+    applyAds(); setTab('dump'); updateSyncBadge();
+    showAuth('signin', 'Signed out.');
+  }
+  async function initAuth() {
+    if (!sb) { console.warn('Supabase client not loaded (offline?)'); return; }
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setTimeout(askNewPassword, 300);
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session && (!user || user.id !== session.user.id)) setTimeout(() => onSignedIn(session.user, event === 'SIGNED_IN'), 0);
+      if (event === 'SIGNED_OUT') { user = null; updateSyncBadge(); }
+    });
+    const { data } = await sb.auth.getSession();
+    if (!data.session && !S.settings.skipAuth) showAuth('signin');
+    updateSyncBadge();
+  }
+  function askNewPassword() {
+    openModal(`${modalHead('Set a new password', 'key-round')}
+      <div class="px-5 pb-5 space-y-3">
+        <input id="newPass" type="password" autocomplete="new-password" placeholder="New password (6+ characters)" class="w-full min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 outline-none focus:border-indigo-400" />
+        <button data-act="saveNewPass" class="tap w-full min-h-[52px] rounded-2xl bg-indigo-600 text-white font-bold">Save password</button>
+      </div>`);
+  }
+
+
+  // ----- Push alarms (ring even when the app is closed) -----
+  const VAPID_PUBLIC = 'BKy_uh-ZOCl6dAXd5XcUFL9JFXUnBXkO1Gg8lB9gwtrlwYzt9MXig0z5mAZ_8hHWiKP8yYlfUG9wAYhxc9KRIDU';
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let pushOn = false;
+  function b64ToBytes(b64) { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map(c => c.charCodeAt(0))); }
+  async function currentSub() { try { const reg = await navigator.serviceWorker.ready; return await reg.pushManager.getSubscription(); } catch (e) { return null; } }
+  async function saveSub(sub) {
+    const j = sub.toJSON();
+    const { error } = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, user_id: user.id, subscription: j }, { onConflict: 'endpoint' });
+    if (error) throw error;
+  }
+  async function refreshPushState() {
+    pushOn = !!(user && pushSupported() && Notification.permission === 'granted' && await currentSub());
+    if (pushOn) { const sub = await currentSub(); saveSub(sub).catch(() => {}); }
+    if (S.tab === 'settings' && $('modalHost').classList.contains('hidden')) renderSettings();
+  }
+  async function enablePush() {
+    if (!user) { toast('Sign in first — push alarms come from your account.', 'warn', 3500); showAuth('signin'); return; }
+    if (isIOS() && !isStandalone()) { toast('On iPhone, first add MindVault to your Home Screen, then open it from there and turn this on.', 'warn', 6000); openIosInstall(); return; }
+    if (!pushSupported()) { toast('This browser can’t receive push alarms. Try Safari (installed app) or Chrome.', 'warn', 5000); return; }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast('Notifications are blocked. Allow them in your phone settings for MindVault.', 'warn', 5000); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
+      await saveSub(sub); await fullSync();
+      pushOn = true; toast('Push alarms on 🔔 They’ll ring even when MindVault is closed.', 'ok', 4000);
+      if (S.tab === 'settings') renderSettings();
+    } catch (e) { toast('Could not turn on push alarms: ' + (e.message || e), 'warn', 5000); }
+  }
+  async function disablePush() {
+    const sub = await currentSub();
+    if (sub) { try { if (sb && user) await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); } catch (e) {} await sub.unsubscribe().catch(() => {}); }
+    pushOn = false; toast('Push alarms off', 'info'); if (S.tab === 'settings') renderSettings();
+  }
+
   // ---------- Event delegation ----------
   document.addEventListener('click', e => {
     const nav = e.target.closest('[data-tab]');
@@ -1088,6 +1542,16 @@
       case 'qcat': setQcat(b.dataset.cat); break;
       case 'mcat': setEditCat(b.dataset.cat); break;
       case 'quickSave': quickSave(); break;
+      case 'addPhoto': photoTarget = b.dataset.for; photoInput.click(); break;
+      case 'removePending': { const w = b.dataset.for; pending[w] = pending[w].filter(x => x !== id); if (w === 'q' || !editingId || !(getItem(editingId).photos || []).includes(id)) deletePhotos([id]); renderPending(w); e.stopPropagation(); break; }
+      case 'viewPhoto': if (!e.target.closest('[data-act="removePending"]')) viewPhoto(id); break;
+      case 'whenPick': $('whenDue').value = toLocalInput(+b.dataset.ts); schedulePreview('whenDue', 'whenPreview'); break;
+      case 'whenSave': whenSave(); break;
+      case 'seeAllSay': searchCat = 'say'; searchQ = ''; setTab('search'); break;
+      case 'calPrev': case 'calNext': { const d = new Date(calMonth); d.setMonth(d.getMonth() + (act === 'calNext' ? 1 : -1)); calMonth = d.getTime(); renderCalendar(); break; }
+      case 'calToday': { const d = new Date(); calMonth = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); calSel = dayKey(Date.now()); renderCalendar(); break; }
+      case 'calDay': calSel = b.dataset.day; renderCalendar(); break;
+      case 'calAdd': { const [y, m, d] = calSel.split('-').map(Number); const t = new Date(y, m - 1, d, 9, 0, 0, 0).getTime(); openAdd(null, t > Date.now() + 30 * 60e3 ? t : Date.now() + 36e5); break; }
       case 'openAdd': openAdd(); break;
       case 'edit': openAdd(id); break;
       case 'saveModal': saveModal(); break;
@@ -1104,7 +1568,7 @@
       case 'share': { const it = getItem(id); celebrate(it, false); break; }
       case 'delete': {
         const idx = S.items.findIndex(i => i.id === id); if (idx < 0) break;
-        const [removed] = S.items.splice(idx, 1); save(); closeModal(); refreshLive();
+        const [removed] = S.items.splice(idx, 1); deletePhotos(removed.photos); markDeleted(removed.id); save(); closeModal(); refreshLive();
         toast(`Deleted “${removed.title}”`, 'info');
         break;
       }
@@ -1143,8 +1607,16 @@
       case 'shareWa': openShareUrl(`https://wa.me/?text=${encodeURIComponent($('modalCard').dataset.shareText + ' ' + $('modalCard').dataset.shareUrl)}`); break;
       case 'shareCopy': copyText(`${$('modalCard').dataset.shareText} ${$('modalCard').dataset.shareUrl}`, 'Achievement copied 🏆'); break;
       case 'export': exportData(); break;
+      case 'authMode': showAuth(b.dataset.mode); break;
+      case 'authSkip': S.settings.skipAuth = true; saveLocal(); hideAuth(); toast('Using MindVault on this device only. Sign in anytime in Settings.', 'info', 3500); break;
+      case 'showAuth': showAuth('signin'); break;
+      case 'signOut': signOut(); break;
+      case 'pushOn': enablePush(); break;
+      case 'pushOff': disablePush(); break;
+      case 'syncNow': fullSync().then(() => toast(syncError ? 'Sync failed: ' + syncError : 'Synced ☁️', syncError ? 'warn' : 'ok')); break;
+      case 'saveNewPass': { const pw = $('newPass').value; if (pw.length < 6) { toast('At least 6 characters.', 'warn'); break; } sb.auth.updateUser({ password: pw }).then(({ error }) => { toast(error ? error.message : 'Password updated ✓', error ? 'warn' : 'ok'); if (!error) closeModal(); }); break; }
       case 'reset':
-        if (confirm('Erase all MindVault data on this device? This cannot be undone.')) { localStorage.removeItem(LS_KEY); S = load(); applyAds(); setTab('dump'); toast('Fresh start ✨', 'ok'); }
+        if (confirm(user ? 'Erase ALL your MindVault notes, To-Dos and photos — on this device AND in your account? This cannot be undone.' : 'Erase all MindVault data on this device? This cannot be undone.')) { S.items.forEach(i => { markDeleted(i.id); deletePhotos(i.photos); }); S = Object.assign(defaultState(), { items: [], settings: S.settings }); save(); applyAds(); setTab('dump'); toast('Fresh start ✨', 'ok'); }
         break;
     }
   });
@@ -1160,6 +1632,7 @@
   // ---------- Boot ----------
   function boot() {
     applyAds();
+    S.items.forEach(it => seen[it.id] = itemHash(it));
     tick(true); // silently mark reminders that passed while the app was closed
     setTab(S.tab && TAB_TITLES[S.tab] ? S.tab : 'dump');
     if (isInApp() && !S.settings.iabDismissed) showIabBanner();
@@ -1169,7 +1642,10 @@
     setInterval(() => tick(false), 15000);
     // Refresh relative times every minute (Reminders tab only refreshes when an alarm fires, so open panels stay open)
     setInterval(() => { if (S.tab !== 'reminders' && $('modalHost').classList.contains('hidden')) refreshLive(); else updateCounters(); }, 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(false); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(false); fullSync(); } });
+    window.addEventListener('online', () => fullSync());
+    setInterval(() => fullSync(), 60000);
+    initAuth();
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
       navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW registration failed', err));
     }
