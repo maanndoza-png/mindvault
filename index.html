@@ -106,6 +106,10 @@
     .pet-pop-arrow { position: absolute; right: -7px; top: 50%; margin-top: -8px; width: 16px; height: 16px; background: #F97316; transform: rotate(45deg); border-radius: 3px; }
     @keyframes pet-pop-in { 0% { transform: translateY(-8px); opacity: 0; } 60% { transform: translateY(1px); opacity: 1; } 100% { transform: none; } }
     .pet-pop-in { animation: pet-pop-in .4s ease-out; transform-origin: right center; }
+    #petMini { transition: transform .35s cubic-bezier(.34,1.56,.64,1); transform-origin: 50% 100%; }
+    #header.pet-alert #petMini { transform: translateY(60px) scale(1.35); }
+    #header.pet-alert #petMiniTrack { opacity: 0; }
+    #header.pet-alert #petWidget { box-shadow: none; }
     @media (min-width: 480px) {
       body { background: radial-gradient(circle at 20% 10%, #c7d2fe 0, transparent 40%), radial-gradient(circle at 80% 90%, #99f6e4 0, transparent 35%), #e2e8f0; }
       .app-shell { height: calc(100dvh - 32px); margin-top: 16px; border-radius: 28px; overflow: hidden; }
@@ -139,15 +143,15 @@
           <h1 id="tabTitle" class="text-[15px] font-semibold leading-tight truncate text-indigo-500 mt-0.5">How are you today?</h1>
         </div>
       </div>
-      <!-- Pet needs alert: one line under the greeting, same width -->
-      <div id="petPop" role="alert" class="hidden mt-1.5 h-9 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-md shadow-rose-300/50 flex items-center pl-1.5 pr-1"></div>
       </div>
-      <button id="petWidget" data-pet="open" class="relative shrink-0 w-[104px] h-[104px] rounded-3xl ring-1 ring-emerald-200 shadow-sm overflow-visible active:scale-95 transition-transform" aria-label="Open your pet">
+      <button id="petWidget" data-pet="open" class="relative z-10 shrink-0 w-[104px] h-[104px] rounded-3xl ring-1 ring-emerald-200 shadow-sm overflow-visible active:scale-95 transition-transform" aria-label="Open your pet">
         <div id="petMini" class="absolute inset-0 flex items-center justify-center pb-2"></div>
         <span id="petNeed" class="absolute -top-2 -left-2 w-8 h-8 rounded-full bg-white shadow ring-1 ring-slate-200 flex items-center justify-center text-[17px]"></span>
-        <div class="absolute left-3 right-3 bottom-2 h-2 rounded-full bg-black/10 overflow-hidden"><div id="petMiniBar" class="h-full rounded-full" style="width:80%"></div></div>
+        <div id="petMiniTrack" class="absolute left-3 right-3 bottom-2 h-2 rounded-full bg-black/10 overflow-hidden"><div id="petMiniBar" class="h-full rounded-full" style="width:80%"></div></div>
       </button>
     </div>
+    <!-- Pet needs alert: one line under the greeting; Mochi steps down through it -->
+    <div id="petPop" role="alert" class="hidden -mt-1 mb-2.5 ml-3 mr-3 h-10 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-md shadow-rose-300/50 flex items-center pl-1.5 pr-[112px]"></div>
     <!-- Install App banner -->
     <div id="installBanner" class="hidden px-3 pb-2">
       <div class="flex items-center gap-2 rounded-2xl bg-indigo-600 text-white px-3 py-2 shadow">
@@ -259,7 +263,7 @@
   // ---------- Helpers ----------
   const $ = id => document.getElementById(id);
   // Business AI Philippines: where the Join button in the bottom banner sends people
-  const BIZAI_JOIN_URL = '';
+  const BIZAI_JOIN_URL = 'https://www.facebook.com/groups/426228231386748/';
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
@@ -845,11 +849,11 @@
         <span class="w-7 h-7 shrink-0 rounded-full bg-white/25 flex items-center justify-center text-[15px] pet-need-urgent">${need.e}</span>
         <span class="flex-1 min-w-0 truncate text-[13.5px] font-extrabold">${esc(need.title(p.name))}</span><i data-lucide="chevron-right" class="w-4 h-4 shrink-0"></i></button>
       <button data-pet="popClose" class="shrink-0 w-7 h-8 flex items-center justify-center opacity-80" aria-label="Dismiss"><i data-lucide="x" class="w-4 h-4"></i></button>`;
-    el.classList.remove('hidden', 'pet-pop-in'); void el.offsetWidth; el.classList.add('pet-pop-in');
+    el.classList.remove('hidden', 'pet-pop-in'); void el.offsetWidth; el.classList.add('pet-pop-in'); $('header').classList.add('pet-alert');
     icons(); if (quiet) return; petSound('sad'); if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
     const w = $('petMini'); if (w) { w.classList.remove('pet-hop'); void w.offsetWidth; w.classList.add('pet-hop'); }
   }
-  function hidePetPop() { clearTimeout(petPopTimer); petPopNeed = null; const el = $('petPop'); if (el) el.classList.add('hidden'); }
+  function hidePetPop() { clearTimeout(petPopTimer); petPopNeed = null; const el = $('petPop'); if (el) el.classList.add('hidden'); $('header').classList.remove('pet-alert'); }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-pet="popGo"],[data-pet="popClose"]'); if (!b) return;
     const need = petPopNeed; if (b.dataset.pet === 'popClose') petPopDismissed = petPopKey; hidePetPop();
