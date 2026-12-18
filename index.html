@@ -1513,16 +1513,18 @@
         const name = ($('authName').value || '').trim();
         if (!name) { authMsg('Please enter your name.'); return; }
         S.profile = Object.assign({}, S.profile, { name, updatedAt: Date.now() }); saveLocal();
-        const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: appUrl(), data: { full_name: name } } });
+        const r = await fetch(SB_URL + '/functions/v1/signup', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email, password: pass, name }) });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(out.error || 'Could not create your account. Try again.');
+        const { error } = await sb.auth.signInWithPassword({ email, password: pass });
         if (error) throw error;
-        if (!data.session) authMsg('Almost done! Open the confirmation email we sent — it brings you straight into MindVault. You only do this once.');
       } else {
         const { error } = await sb.auth.signInWithPassword({ email, password: pass });
         if (error) throw error;
       }
     } catch (e) {
       const m = (e.message || '').toLowerCase();
-      authMsg(m.includes('invalid login') ? 'Wrong email or password.' : m.includes('not confirmed') ? 'Please confirm your email first (check your inbox).' : m.includes('already registered') ? 'That email already has an account. Sign in instead.' : (e.message || 'Something went wrong.'));
+      authMsg(m.includes('invalid login') ? 'Wrong email or password.' : m.includes('not confirmed') ? 'Please confirm your email first (check your inbox).' : m.includes('already registered') ? 'That email already has an account. Sign in instead.' : m.includes('rate limit') ? 'Too many emails sent just now. Please try again in an hour.' : (e.message || 'Something went wrong.'));
     } finally { btn.disabled = false; btn.style.opacity = 1; }
   }
   function hideAuth() { $('authScreen').classList.add('hidden'); }
