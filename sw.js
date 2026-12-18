@@ -1,6 +1,6 @@
 /* MindVault service worker — offline caching + installability */
 const CACHE = 'mindvault-v6';
-const APP_SHELL = ['./', './index.html', './manifest.json', './icon.png'];
+const APP_SHELL = ['./', './index.html', './manifest.json', './icon.png', './img/bizai-strip.jpg'];
 const CDN = [
   'https://cdn.tailwindcss.com',
   'https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js',
