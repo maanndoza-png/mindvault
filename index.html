@@ -103,9 +103,9 @@
     .pet-drop { font-size: 20px; animation: pet-drop .9s ease-in forwards; }
     @keyframes pet-z { 0% { transform: translate(0,0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(14px,-30px); opacity: 0; } }
     .pet-z { position: absolute; font-weight: 900; font-size: 26px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.4); animation: pet-z 2s ease-out infinite; }
-    .pet-pop-arrow { position: absolute; top: -7px; right: 30px; width: 14px; height: 14px; background: #F97316; transform: rotate(45deg); border-radius: 3px; }
-    @keyframes pet-pop-in { 0% { transform: translateY(-12px) scale(.9); opacity: 0; } 60% { transform: translateY(2px) scale(1.02); opacity: 1; } 100% { transform: none; } }
-    .pet-pop-in { animation: pet-pop-in .4s ease-out; }
+    .pet-pop-arrow { position: absolute; right: -7px; top: 50%; margin-top: -8px; width: 16px; height: 16px; background: #F97316; transform: rotate(45deg); border-radius: 3px; }
+    @keyframes pet-pop-in { 0% { transform: translateX(16px) scale(.85); opacity: 0; } 60% { transform: translateX(-2px) scale(1.02); opacity: 1; } 100% { transform: none; } }
+    .pet-pop-in { animation: pet-pop-in .4s ease-out; transform-origin: right center; }
     @media (min-width: 480px) {
       body { background: radial-gradient(circle at 20% 10%, #c7d2fe 0, transparent 40%), radial-gradient(circle at 80% 90%, #99f6e4 0, transparent 35%), #e2e8f0; }
       .app-shell { height: calc(100dvh - 32px); margin-top: 16px; border-radius: 28px; overflow: hidden; }
@@ -128,18 +128,22 @@
 
   <!-- Sticky header -->
   <header id="header" class="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200 pt-safe">
-    <div class="flex items-center gap-3 px-4 h-[84px]">
-      <button id="headAvatar" data-act="editProfile" class="tap !min-w-0 !min-h-0 w-11 h-11 rounded-full overflow-hidden bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-sm shadow-indigo-300 ring-2 ring-white shrink-0" aria-label="Your profile">
-        <i data-lucide="brain" class="w-5 h-5 text-white"></i>
-      </button>
-      <div class="flex-1 min-w-0">
-        <div id="greetLine" class="text-[13px] font-bold leading-tight truncate text-slate-900">Hi there! 👋</div>
-        <h1 id="tabTitle" class="text-[13px] font-medium leading-tight truncate text-slate-500">How are you today?</h1>
+    <div class="flex items-center gap-2.5 px-3 py-2.5">
+      <div id="greetBox" class="relative flex-1 min-w-0 h-[104px] rounded-3xl bg-gradient-to-br from-indigo-50 to-white ring-1 ring-indigo-100 flex items-center gap-3 px-3">
+        <button id="headAvatar" data-act="editProfile" class="tap !min-w-0 !min-h-0 w-14 h-14 rounded-full overflow-hidden bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-sm shadow-indigo-300 ring-2 ring-white shrink-0" aria-label="Your profile">
+          <i data-lucide="brain" class="w-6 h-6 text-white"></i>
+        </button>
+        <div class="flex-1 min-w-0">
+          <div id="greetLine" class="text-[18px] font-extrabold leading-snug text-slate-900 line-clamp-2">Hi there! 👋</div>
+          <h1 id="tabTitle" class="text-[15px] font-semibold leading-tight truncate text-indigo-500 mt-0.5">How are you today?</h1>
+        </div>
+        <!-- Pet needs pop-up: same size as the greeting, points at Mochi -->
+        <div id="petPop" role="alert" class="hidden absolute inset-0 z-10 rounded-3xl bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-lg shadow-rose-300/50 px-3"></div>
       </div>
-      <button id="petWidget" data-pet="open" class="relative shrink-0 w-[68px] h-[68px] rounded-2xl ring-1 ring-emerald-200 shadow-sm overflow-visible active:scale-95 transition-transform" aria-label="Open your pet">
-        <div id="petMini" class="absolute inset-0 flex items-center justify-center pb-1"></div>
-        <span id="petNeed" class="absolute -top-2 -left-2 w-6 h-6 rounded-full bg-white shadow ring-1 ring-slate-200 flex items-center justify-center text-[13px]"></span>
-        <div class="absolute left-2 right-2 bottom-1.5 h-1.5 rounded-full bg-black/10 overflow-hidden"><div id="petMiniBar" class="h-full rounded-full" style="width:80%"></div></div>
+      <button id="petWidget" data-pet="open" class="relative shrink-0 w-[104px] h-[104px] rounded-3xl ring-1 ring-emerald-200 shadow-sm overflow-visible active:scale-95 transition-transform" aria-label="Open your pet">
+        <div id="petMini" class="absolute inset-0 flex items-center justify-center pb-2"></div>
+        <span id="petNeed" class="absolute -top-2 -left-2 w-8 h-8 rounded-full bg-white shadow ring-1 ring-slate-200 flex items-center justify-center text-[17px]"></span>
+        <div class="absolute left-3 right-3 bottom-2 h-2 rounded-full bg-black/10 overflow-hidden"><div id="petMiniBar" class="h-full rounded-full" style="width:80%"></div></div>
       </button>
     </div>
     <!-- Install App banner -->
@@ -205,8 +209,6 @@
 
   <!-- Pet room (full view) -->
   <div id="petHost" class="hidden absolute inset-0 z-40 overflow-hidden"></div>
-  <!-- Pet needs pop-up (points at the corner pet) -->
-  <div id="petPop" role="alert" class="hidden absolute right-3 left-3 z-30 rounded-2xl bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-xl shadow-rose-300/50 px-3 py-2.5" style="top: calc(var(--safe-top) + 92px)"></div>
 
   <!-- Modal host -->
   <div id="modalHost" class="hidden absolute inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px]">
@@ -542,7 +544,7 @@
   function renderPetWidget() {
     const w = $('petMini'); if (!w) return;
     const s = petNow(), m = petMood(s), low = STAT_META.reduce((a, b) => s[b.k] < s[a.k] ? b : a, STAT_META[0]);
-    w.innerHTML = petSVG(m, { stats: s, cls: 'pet-idle w-[54px] h-[54px]' });
+    w.innerHTML = petSVG(m, { stats: s, cls: 'pet-idle w-[84px] h-[84px]' });
     const need = $('petNeed'), urgent = ['hungry', 'dirty', 'sleepy', 'bored', 'sick'].includes(m);
     need.textContent = MOOD_TEXT[m][0];
     need.classList.toggle('pet-need-urgent', urgent);
@@ -838,11 +840,14 @@
     const p = petState(), el = $('petPop'); if (!el) return;
     petPopNeed = need;
     el.innerHTML = `<div class="pet-pop-arrow"></div>
-      <div class="flex items-center gap-3">
-        <div class="w-11 h-11 shrink-0 rounded-2xl bg-white/20 flex items-center justify-center text-2xl pet-need-urgent">${need.e}</div>
-        <div class="flex-1 min-w-0"><div class="font-extrabold text-[15px] leading-tight">${esc(need.title(p.name))}</div><div class="text-[12px] opacity-90 leading-tight mt-0.5">${need.sub}</div></div>
-        <button data-pet="popGo" class="tap shrink-0 px-3 rounded-xl bg-white text-rose-600 text-sm font-extrabold">${need.btn}</button>
-        <button data-pet="popClose" class="tap !min-w-[32px] shrink-0 flex items-center justify-center opacity-80" aria-label="Dismiss"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <button data-pet="popClose" class="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center opacity-80" aria-label="Dismiss"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <div class="h-full flex items-center gap-3 pr-6">
+        <div class="w-14 h-14 shrink-0 rounded-2xl bg-white/20 flex items-center justify-center text-3xl pet-need-urgent">${need.e}</div>
+        <div class="flex-1 min-w-0">
+          <div class="font-extrabold text-[17px] leading-[1.15]">${esc(need.title(p.name))}</div>
+          <div class="text-[12px] opacity-90 leading-tight mt-0.5 truncate">${need.sub}</div>
+          <button data-pet="popGo" class="mt-1 px-4 py-1 active:scale-95 rounded-full bg-white text-rose-600 text-sm font-extrabold">${need.btn} →</button>
+        </div>
       </div>`;
     el.classList.remove('hidden', 'pet-pop-in'); void el.offsetWidth; el.classList.add('pet-pop-in');
     icons(); petSound('sad'); if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
