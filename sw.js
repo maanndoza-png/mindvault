@@ -1,5 +1,5 @@
 /* MindVault service worker — offline caching + installability */
-const CACHE = 'mindvault-v5';
+const CACHE = 'mindvault-v6';
 const APP_SHELL = ['./', './index.html', './manifest.json', './icon.png'];
 const CDN = [
   'https://cdn.tailwindcss.com',
