@@ -139,7 +139,8 @@
           <i data-lucide="brain" class="w-6 h-6 text-white"></i>
         </button>
         <div class="flex-1 min-w-0">
-          <div id="greetLine" class="text-[18px] font-extrabold leading-snug text-slate-900 line-clamp-2">Hi there! 👋</div>
+          <div id="greetLine" class="text-[15px] font-bold leading-tight text-slate-600 truncate">Hi there! 👋</div>
+          <div id="greetName" class="font-extrabold leading-tight text-slate-900 whitespace-nowrap overflow-hidden text-ellipsis" style="font-size:20px"></div>
           <h1 id="tabTitle" class="text-[15px] font-semibold leading-tight truncate text-indigo-500 mt-0.5">How are you today?</h1>
         </div>
       </div>
@@ -1412,7 +1413,11 @@
   }
   function renderHeader() {
     const n = firstName();
-    $('greetLine').textContent = `${greeting()}${n ? ', ' + n : ''}! 👋`;
+    const full = ((S.profile && S.profile.name) || '').trim().replace(/\s+/g, ' ');
+    $('greetLine').textContent = full ? `${greeting()},` : `${greeting()}! 👋`;
+    const gn = $('greetName'); gn.textContent = full ? `${full}! 👋` : ''; gn.classList.toggle('hidden', !full);
+    // shrink the name until it fits on its one line, so it never breaks mid-name
+    if (full) requestAnimationFrame(() => { let fs = 20; gn.style.fontSize = fs + 'px'; while (gn.scrollWidth > gn.clientWidth && fs > 12) gn.style.fontSize = (--fs) + 'px'; });
     $('tabTitle').textContent = S.tab === 'dump' ? 'How are you today?' : TAB_TITLES[S.tab];
     $('headAvatar').innerHTML = avatarHtml();
     icons();
