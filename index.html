@@ -103,6 +103,9 @@
     .pet-drop { font-size: 20px; animation: pet-drop .9s ease-in forwards; }
     @keyframes pet-z { 0% { transform: translate(0,0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(14px,-30px); opacity: 0; } }
     .pet-z { position: absolute; font-weight: 900; font-size: 26px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.4); animation: pet-z 2s ease-out infinite; }
+    .pet-pop-arrow { position: absolute; top: -7px; right: 30px; width: 14px; height: 14px; background: #F97316; transform: rotate(45deg); border-radius: 3px; }
+    @keyframes pet-pop-in { 0% { transform: translateY(-12px) scale(.9); opacity: 0; } 60% { transform: translateY(2px) scale(1.02); opacity: 1; } 100% { transform: none; } }
+    .pet-pop-in { animation: pet-pop-in .4s ease-out; }
     @media (min-width: 480px) {
       body { background: radial-gradient(circle at 20% 10%, #c7d2fe 0, transparent 40%), radial-gradient(circle at 80% 90%, #99f6e4 0, transparent 35%), #e2e8f0; }
       .app-shell { height: calc(100dvh - 32px); margin-top: 16px; border-radius: 28px; overflow: hidden; }
@@ -202,6 +205,8 @@
 
   <!-- Pet room (full view) -->
   <div id="petHost" class="hidden absolute inset-0 z-40 overflow-hidden"></div>
+  <!-- Pet needs pop-up (points at the corner pet) -->
+  <div id="petPop" role="alert" class="hidden absolute right-3 left-3 z-30 rounded-2xl bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-xl shadow-rose-300/50 px-3 py-2.5" style="top: calc(var(--safe-top) + 92px)"></div>
 
   <!-- Modal host -->
   <div id="modalHost" class="hidden absolute inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px]">
@@ -577,11 +582,11 @@
   // ---------- Full pet view ----------
   let petOpen = false, petRoom = 'kitchen', petEating = false, petGame = null, scrubAcc = 0;
   function openPet(room) {
-    petOpen = true; if (room) petRoom = room;
+    petOpen = true; if (room) petRoom = room; hidePetPop();
     $('petHost').classList.remove('hidden');
     renderPetRoom();
   }
-  function closePet() { stopPetGame(true); petOpen = false; $('petHost').classList.add('hidden'); renderPetWidget(); }
+  function closePet() { stopPetGame(true); petOpen = false; $('petHost').classList.add('hidden'); renderPetWidget(); setTimeout(() => checkPetNeeds(), 1500); }
   function renderPetStats() {
     const s = petNow(), p = petState();
     const el = $('petStats'); if (!el) return;
@@ -804,10 +809,60 @@
   document.addEventListener('pointerdown', e => {
     if (petOpen && petGame && e.target.closest('#petStage')) { const st = $('petStage').getBoundingClientRect(); petGame.tx = Math.max(40, Math.min(st.width - 40, e.clientX - st.left)); }
   });
+  // ---------- Pet needs alerts (pop-up from the corner pet + phone notification) ----------
+  const PET_NEEDS = [
+    { k: 'sick',    test: s => s.health < 35, room: 'lab',     e: '🤒', title: n => `${n} is sick!`,           sub: 'Give a get-well potion in the Lab', btn: 'Help' },
+    { k: 'starving',test: s => s.hunger < 25, room: 'kitchen', e: '🍎', title: n => `${n} is starving!`,       sub: 'Feed them something yummy',         btn: 'Feed' },
+    { k: 'dirty',   test: s => s.clean < 25,  room: 'bath',    e: '🫧', title: n => `${n} needs a bath!`,      sub: 'Scrub-a-dub in the Bathroom',       btn: 'Bathe' },
+    { k: 'bored',   test: s => s.fun < 25,    room: 'play',    e: '🎈', title: n => `${n} wants to play!`,     sub: 'Play Star Catch together',          btn: 'Play' },
+    { k: 'sleepy',  test: s => s.energy < 20, room: 'bed',     e: '💤', title: n => `${n} is very sleepy`,     sub: 'Turn the lights off in the Bedroom', btn: 'Sleep' }
+  ];
+  const PET_ALERT_KEY = 'mindvault.petAlerts', PET_REALERT = 6 * 3600e3;
+  let petPopNeed = null, petPopTimer = null;
+  function petCurrentNeed(s = petNow()) {
+    const p = petState();
+    return PET_NEEDS.find(n => n.test(s) && (!p.asleep || n.k === 'sick')) || null;
+  }
+  function checkPetNeeds(force = false) {
+    const p = petState(), need = petCurrentNeed();
+    if (!need) { hidePetPop(); return; }
+    if (petOpen) return; // they're already looking after the pet
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem(PET_ALERT_KEY) || '{}'); } catch (e) {}
+    const key = `${need.k}:${p.t}:${Math.floor((Date.now() - p.t) / PET_REALERT)}`;
+    if (!force && seen[need.k] === key) return;
+    seen[need.k] = key; try { localStorage.setItem(PET_ALERT_KEY, JSON.stringify(seen)); } catch (e) {}
+    showPetPop(need);
+    if (document.hidden) notify(`${need.e} ${need.title(p.name)}`, need.sub, 'mv-pet-' + need.k);
+  }
+  function showPetPop(need) {
+    const p = petState(), el = $('petPop'); if (!el) return;
+    petPopNeed = need;
+    el.innerHTML = `<div class="pet-pop-arrow"></div>
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 shrink-0 rounded-2xl bg-white/20 flex items-center justify-center text-2xl pet-need-urgent">${need.e}</div>
+        <div class="flex-1 min-w-0"><div class="font-extrabold text-[15px] leading-tight">${esc(need.title(p.name))}</div><div class="text-[12px] opacity-90 leading-tight mt-0.5">${need.sub}</div></div>
+        <button data-pet="popGo" class="tap shrink-0 px-3 rounded-xl bg-white text-rose-600 text-sm font-extrabold">${need.btn}</button>
+        <button data-pet="popClose" class="tap !min-w-[32px] shrink-0 flex items-center justify-center opacity-80" aria-label="Dismiss"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>`;
+    el.classList.remove('hidden', 'pet-pop-in'); void el.offsetWidth; el.classList.add('pet-pop-in');
+    icons(); petSound('sad'); if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+    const w = $('petMini'); if (w) { w.classList.remove('pet-hop'); void w.offsetWidth; w.classList.add('pet-hop'); }
+    clearTimeout(petPopTimer); petPopTimer = setTimeout(hidePetPop, 15000);
+  }
+  function hidePetPop() { clearTimeout(petPopTimer); petPopNeed = null; const el = $('petPop'); if (el) el.classList.add('hidden'); }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-pet="popGo"],[data-pet="popClose"]'); if (!b) return;
+    const need = petPopNeed; hidePetPop();
+    if (b.dataset.pet === 'popGo' && need) openPet(need.room);
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => checkPetNeeds(), 800); });
+  setTimeout(() => checkPetNeeds(), 2500);
+
   // Auto-wake when fully rested; refresh the widget every minute
   setInterval(() => {
     const p = petState(); if (p.asleep && petNow().energy >= 100) { const s = petNow(); p.asleep = false; petCommit(s); if (petOpen) renderPetRoom(); }
     renderPetWidget(); if (petOpen && !petGame) renderPetStats();
+    checkPetNeeds();
   }, 60000);
 
   // ---------- Toasts ----------
