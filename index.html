@@ -104,7 +104,7 @@
     @keyframes pet-z { 0% { transform: translate(0,0); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(14px,-30px); opacity: 0; } }
     .pet-z { position: absolute; font-weight: 900; font-size: 26px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.4); animation: pet-z 2s ease-out infinite; }
     .pet-pop-arrow { position: absolute; right: -7px; top: 50%; margin-top: -8px; width: 16px; height: 16px; background: #F97316; transform: rotate(45deg); border-radius: 3px; }
-    @keyframes pet-pop-in { 0% { transform: translateX(16px) scale(.85); opacity: 0; } 60% { transform: translateX(-2px) scale(1.02); opacity: 1; } 100% { transform: none; } }
+    @keyframes pet-pop-in { 0% { transform: translateY(-8px); opacity: 0; } 60% { transform: translateY(1px); opacity: 1; } 100% { transform: none; } }
     .pet-pop-in { animation: pet-pop-in .4s ease-out; transform-origin: right center; }
     @media (min-width: 480px) {
       body { background: radial-gradient(circle at 20% 10%, #c7d2fe 0, transparent 40%), radial-gradient(circle at 80% 90%, #99f6e4 0, transparent 35%), #e2e8f0; }
@@ -128,8 +128,9 @@
 
   <!-- Sticky header -->
   <header id="header" class="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-slate-200 pt-safe">
-    <div class="flex items-center gap-2.5 px-3 py-2.5">
-      <div id="greetBox" class="relative flex-1 min-w-0 h-[104px] rounded-3xl bg-gradient-to-br from-indigo-50 to-white ring-1 ring-indigo-100 flex items-center gap-3 px-3">
+    <div class="flex items-start gap-2.5 px-3 py-2.5">
+      <div class="flex-1 min-w-0">
+      <div id="greetBox" class="relative h-[104px] rounded-3xl bg-gradient-to-br from-indigo-50 to-white ring-1 ring-indigo-100 flex items-center gap-3 px-3">
         <button id="headAvatar" data-act="editProfile" class="tap !min-w-0 !min-h-0 w-14 h-14 rounded-full overflow-hidden bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-sm shadow-indigo-300 ring-2 ring-white shrink-0" aria-label="Your profile">
           <i data-lucide="brain" class="w-6 h-6 text-white"></i>
         </button>
@@ -137,8 +138,9 @@
           <div id="greetLine" class="text-[18px] font-extrabold leading-snug text-slate-900 line-clamp-2">Hi there! 👋</div>
           <h1 id="tabTitle" class="text-[15px] font-semibold leading-tight truncate text-indigo-500 mt-0.5">How are you today?</h1>
         </div>
-        <!-- Pet needs pop-up: same size as the greeting, points at Mochi -->
-        <div id="petPop" role="alert" class="hidden absolute inset-0 z-10 rounded-3xl bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-lg shadow-rose-300/50 px-3"></div>
+      </div>
+      <!-- Pet needs alert: one line under the greeting, same width -->
+      <div id="petPop" role="alert" class="hidden mt-1.5 h-9 rounded-full bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-md shadow-rose-300/50 flex items-center pl-1.5 pr-1"></div>
       </div>
       <button id="petWidget" data-pet="open" class="relative shrink-0 w-[104px] h-[104px] rounded-3xl ring-1 ring-emerald-200 shadow-sm overflow-visible active:scale-95 transition-transform" aria-label="Open your pet">
         <div id="petMini" class="absolute inset-0 flex items-center justify-center pb-2"></div>
@@ -820,7 +822,7 @@
     { k: 'sleepy',  test: s => s.energy < 20, room: 'bed',     e: '💤', title: n => `${n} is very sleepy`,     sub: 'Turn the lights off in the Bedroom', btn: 'Sleep' }
   ];
   const PET_ALERT_KEY = 'mindvault.petAlerts', PET_REALERT = 6 * 3600e3;
-  let petPopNeed = null, petPopTimer = null;
+  let petPopNeed = null, petPopTimer = null, petPopKey = null, petPopDismissed = null;
   function petCurrentNeed(s = petNow()) {
     const p = petState();
     return PET_NEEDS.find(n => n.test(s) && (!p.asleep || n.k === 'sick')) || null;
@@ -831,33 +833,26 @@
     if (petOpen) return; // they're already looking after the pet
     let seen = {}; try { seen = JSON.parse(localStorage.getItem(PET_ALERT_KEY) || '{}'); } catch (e) {}
     const key = `${need.k}:${p.t}:${Math.floor((Date.now() - p.t) / PET_REALERT)}`;
-    if (!force && seen[need.k] === key) return;
-    seen[need.k] = key; try { localStorage.setItem(PET_ALERT_KEY, JSON.stringify(seen)); } catch (e) {}
+    if (!force && seen[need.k] === key) { if (petPopDismissed !== key && (!petPopNeed || petPopNeed.k !== need.k)) showPetPop(need, true); petPopKey = key; return; }
+    petPopKey = key; seen[need.k] = key; try { localStorage.setItem(PET_ALERT_KEY, JSON.stringify(seen)); } catch (e) {}
     showPetPop(need);
     if (document.hidden) notify(`${need.e} ${need.title(p.name)}`, need.sub, 'mv-pet-' + need.k);
   }
-  function showPetPop(need) {
+  function showPetPop(need, quiet = false) {
     const p = petState(), el = $('petPop'); if (!el) return;
     petPopNeed = need;
-    el.innerHTML = `<div class="pet-pop-arrow"></div>
-      <button data-pet="popClose" class="absolute top-1.5 right-1.5 w-8 h-8 flex items-center justify-center opacity-80" aria-label="Dismiss"><i data-lucide="x" class="w-5 h-5"></i></button>
-      <div class="h-full flex items-center gap-3 pr-6">
-        <div class="w-14 h-14 shrink-0 rounded-2xl bg-white/20 flex items-center justify-center text-3xl pet-need-urgent">${need.e}</div>
-        <div class="flex-1 min-w-0">
-          <div class="font-extrabold text-[17px] leading-[1.15]">${esc(need.title(p.name))}</div>
-          <div class="text-[12px] opacity-90 leading-tight mt-0.5 truncate">${need.sub}</div>
-          <button data-pet="popGo" class="mt-1 px-4 py-1 active:scale-95 rounded-full bg-white text-rose-600 text-sm font-extrabold">${need.btn} →</button>
-        </div>
-      </div>`;
+    el.innerHTML = `<button data-pet="popGo" class="flex-1 min-w-0 h-full flex items-center gap-1.5 text-left">
+        <span class="w-7 h-7 shrink-0 rounded-full bg-white/25 flex items-center justify-center text-[15px] pet-need-urgent">${need.e}</span>
+        <span class="flex-1 min-w-0 truncate text-[13.5px] font-extrabold">${esc(need.title(p.name))}</span><i data-lucide="chevron-right" class="w-4 h-4 shrink-0"></i></button>
+      <button data-pet="popClose" class="shrink-0 w-7 h-8 flex items-center justify-center opacity-80" aria-label="Dismiss"><i data-lucide="x" class="w-4 h-4"></i></button>`;
     el.classList.remove('hidden', 'pet-pop-in'); void el.offsetWidth; el.classList.add('pet-pop-in');
-    icons(); petSound('sad'); if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+    icons(); if (quiet) return; petSound('sad'); if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
     const w = $('petMini'); if (w) { w.classList.remove('pet-hop'); void w.offsetWidth; w.classList.add('pet-hop'); }
-    clearTimeout(petPopTimer); petPopTimer = setTimeout(hidePetPop, 15000);
   }
   function hidePetPop() { clearTimeout(petPopTimer); petPopNeed = null; const el = $('petPop'); if (el) el.classList.add('hidden'); }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-pet="popGo"],[data-pet="popClose"]'); if (!b) return;
-    const need = petPopNeed; hidePetPop();
+    const need = petPopNeed; if (b.dataset.pet === 'popClose') petPopDismissed = petPopKey; hidePetPop();
     if (b.dataset.pet === 'popGo' && need) openPet(need.room);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => checkPetNeeds(), 800); });
