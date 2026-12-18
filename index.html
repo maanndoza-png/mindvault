@@ -181,12 +181,16 @@
   <div class="absolute bottom-0 inset-x-0 z-30">
     <div id="adSlot" class="relative overflow-hidden border-t border-amber-300/60" style="background:linear-gradient(90deg,#2A0B5E,#4C1D95 55%,#2A0B5E)">
       <!-- Business AI Philippines promo (replaces the generic ad slot). Set BIZAI_JOIN_URL in the script below. -->
-      <div class="h-full flex items-center gap-2 pl-1.5 pr-2">
+      <div class="h-full flex items-center gap-1.5 pl-1 pr-1.5">
         <button data-act="bizaiJoin" class="flex-1 min-w-0 h-full flex items-center justify-center" aria-label="Business AI Philippines">
           <img src="img/bizai-strip.jpg" alt="Business AI Philippines: Learn, Connect, Innovate, Grow" class="max-h-full max-w-full object-contain">
         </button>
-        <button data-act="bizaiJoin" class="tap shrink-0 h-12 px-3 rounded-2xl font-extrabold text-[13px] text-[#2A0B5E] flex flex-col items-center justify-center leading-none shadow-md" style="background:linear-gradient(180deg,#FDE68A,#F5B90B)">
+        <button data-act="bizaiJoin" class="tap !min-w-0 shrink-0 h-14 w-[52px] rounded-2xl font-extrabold text-[12px] text-[#2A0B5E] flex flex-col items-center justify-center leading-none shadow-md" style="background:linear-gradient(180deg,#FDE68A,#F5B90B)">
           <i data-lucide="users-round" class="w-5 h-5 mb-0.5"></i>Join
+        </button>
+        <button data-act="advertise" class="tap !min-w-0 shrink-0 h-14 w-[84px] rounded-2xl bg-white text-[#4C1D95] flex flex-col items-center justify-center gap-0.5 px-1 shadow-md ring-2 ring-amber-300" aria-label="Advertise your business here: message Dharma AI Automation">
+          <i data-lucide="megaphone" class="w-4 h-4"></i>
+          <span class="text-[10px] font-extrabold leading-[1.1] text-center">Advertise your business here</span>
         </button>
       </div>
     </div>
@@ -264,6 +268,8 @@
   const $ = id => document.getElementById(id);
   // Business AI Philippines: where the Join button in the bottom banner sends people
   const BIZAI_JOIN_URL = 'https://www.facebook.com/groups/426228231386748/';
+  // "Advertise your business here" opens a direct message to the Dharma AI Automation page
+  const ADVERTISE_DM_URL = '';
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
@@ -2154,6 +2160,10 @@
       case 'stopMic': stopDictation(); break;
       case 'toggleAds': S.settings.removeAds = !S.settings.removeAds; save(); applyAds(); b.querySelector('.switch').classList.toggle('on', S.settings.removeAds); toast(S.settings.removeAds ? 'Ads removed — thanks for going Pro ✨' : 'Ads shown', 'ok'); break;
       case 'goPro': setTab('settings'); break;
+      case 'advertise':
+        if (ADVERTISE_DM_URL) window.open(ADVERTISE_DM_URL, '_blank', 'noopener');
+        else toast('Message link coming soon 💜', 'info');
+        break;
       case 'bizaiJoin':
         if (BIZAI_JOIN_URL) window.open(BIZAI_JOIN_URL, '_blank', 'noopener');
         else toast('Join link coming soon 💜', 'info');
