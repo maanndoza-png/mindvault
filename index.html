@@ -1861,6 +1861,16 @@
   let user = null, syncTimer = null, syncing = false, lastSyncAt = 0, syncError = '';
   const SYNC_KEY = 'mindvault.sync';
   let sync = (() => { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) { return {}; } })();
+  // Affiliate links look like .../mindvault/?ref=CODE. The first code is kept on this device for 90 days and sent at sign-up.
+  const REF_KEY = 'mindvault.ref';
+  const cleanRef = v => { const c = String(v || '').trim().toUpperCase(); return /^[A-Z0-9_-]{2,40}$/.test(c) ? c : ''; };
+  function savedRef() {
+    try { const r = JSON.parse(localStorage.getItem(REF_KEY) || 'null'); return r && Date.now() - r.at < 90 * 864e5 ? cleanRef(r.code) : ''; } catch (e) { return ''; }
+  }
+  (() => {
+    const code = cleanRef(new URLSearchParams(location.search).get('ref'));
+    if (code && !savedRef()) { try { localStorage.setItem(REF_KEY, JSON.stringify({ code, at: Date.now() })); } catch (e) {} }
+  })();
   function normSync() { sync.hashes = sync.hashes || {}; sync.uploaded = sync.uploaded || {}; sync.deleted = sync.deleted || {}; sync.deletedPhotos = sync.deletedPhotos || {}; }
   normSync();
   const saveSync = () => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {} };
@@ -2006,7 +2016,7 @@
         const name = ($('authName').value || '').trim();
         if (!name) { authMsg('Please enter your name.'); return; }
         S.profile = Object.assign({}, S.profile, { name, updatedAt: Date.now() }); saveLocal();
-        const r = await fetch(SB_URL + '/functions/v1/signup', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email, password: pass, name }) });
+        const r = await fetch(SB_URL + '/functions/v1/signup', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email, password: pass, name, ref: savedRef() }) });
         const out = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(out.error || 'Could not create your account. Try again.');
         const { error } = await sb.auth.signInWithPassword({ email, password: pass });
